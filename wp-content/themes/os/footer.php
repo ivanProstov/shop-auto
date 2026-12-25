@@ -34,8 +34,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 		</div>
 		<div>
 			<strong><?php esc_html_e( 'Сейчас выбрано', 'os' ); ?></strong>
-			<p><?php esc_html_e( 'Автомобиль не выбран', 'os' ); ?></p>
-			<a href="<?php echo esc_url( os_shop_url() ); ?>"><?php esc_html_e( 'Сменить автомобиль', 'os' ); ?></a>
+			<p data-current-car><?php echo esc_html( os_vehicle_label( os_current_vehicle() ) ); ?></p>
+			<a href="<?php echo esc_url( os_page_url( 'podbor-po-avto' ) ); ?>"><?php esc_html_e( 'Сменить автомобиль', 'os' ); ?></a>
 		</div>
 	</div>
 	<div class="wrap footer__bottom">

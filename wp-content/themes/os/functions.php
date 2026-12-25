@@ -9,7 +9,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'OS_THEME_VERSION', '0.2.16' );
+define( 'OS_THEME_VERSION', '0.2.38' );
 
 require_once get_template_directory() . '/inc/mock-data.php';
 require_once get_template_directory() . '/inc/template-tags.php';
@@ -116,6 +116,12 @@ function os_enqueue_assets() {
 			'wishlistNonce' => wp_create_nonce( 'os_wishlist' ),
 			'cartAdded'     => __( 'Товар добавлен в корзину', 'os' ),
 			'cartError'     => __( 'Не удалось добавить товар в корзину', 'os' ),
+			'fitEmptyTitle' => __( 'Автомобиль не выбран', 'os' ),
+			'fitEmptyText'  => __( 'Выберите машину, чтобы сразу увидеть, встанет ли деталь.', 'os' ),
+			'fitEmptyAction' => __( 'Выбрать авто', 'os' ),
+			'fitOkText'     => __( 'Деталь указана в применяемости этой машины.', 'os' ),
+			'fitMissText'   => __( 'Эта позиция не привязана к выбранной машине. Проверьте OEM или выберите аналог.', 'os' ),
+			'fitChange'     => __( 'Сменить авто', 'os' ),
 		)
 	);
 }

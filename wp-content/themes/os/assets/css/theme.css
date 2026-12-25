@@ -21,7 +21,12 @@
 }
 
 .breadcrumbs a,
-.crumbs a { text-decoration: underline; }
+.crumbs a {
+  text-decoration: underline;
+  transition: color var(--dur, 260ms) cubic-bezier(0.25, 0.1, 0.25, 1);
+}
+.breadcrumbs a:hover,
+.crumbs a:hover { color: var(--gold-dark); }
 
 body.admin-bar .header { top: 32px; }
 body.admin-bar .parts-side,
@@ -53,6 +58,31 @@ body.admin-bar .sku-buy { top: 200px; }
   color: inherit;
 }
 
+.btn,
+.catalog-btn,
+.icon-btn,
+.header__burger,
+.sku-wish,
+.sku-var__opt,
+.qty button,
+.chips a,
+.chips button {
+  transform: none;
+}
+
+.btn:hover,
+.btn:active,
+.catalog-btn:hover,
+.icon-btn:hover,
+.header__burger:hover,
+.sku-wish:hover,
+.sku-var__opt:hover,
+.qty button:hover,
+.chips a:hover,
+.chips button:hover {
+  transform: none;
+}
+
 .catalog-page { padding-top: 8px; }
 .catalog-page .page-hero { margin-bottom: 22px; }
 .catalog-page .catalog-nav { margin-bottom: 32px; }
@@ -66,6 +96,11 @@ a.catalog-btn {
   display: inline-flex;
   align-items: center;
   text-decoration: none;
+  transform: none;
+  transition:
+    background-color 220ms cubic-bezier(0.25, 0.1, 0.25, 1),
+    color 220ms cubic-bezier(0.25, 0.1, 0.25, 1),
+    box-shadow 220ms cubic-bezier(0.25, 0.1, 0.25, 1);
 }
 
 .sku-sheet .product { display: contents; }

@@ -10,6 +10,22 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
+ * На витрине белорусский рубль показываем кодом BYN.
+ *
+ * @param string $symbol   Символ валюты.
+ * @param string $currency Код валюты.
+ * @return string
+ */
+function os_byn_currency_symbol( $symbol, $currency ) {
+	if ( 'BYN' === $currency ) {
+		return 'BYN';
+	}
+
+	return $symbol;
+}
+add_filter( 'woocommerce_currency_symbol', 'os_byn_currency_symbol', 10, 2 );
+
+/**
  * URL каталога WooCommerce.
  *
  * @return string
@@ -33,6 +49,46 @@ function os_shop_url() {
 function os_catalog_url() {
 	return os_page_url( 'catalog' );
 }
+
+/**
+ * Рабочий адрес рубрики: /catalog/ярлык/.
+ *
+ * Иерархический get_term_link даёт путь через родителей,
+ * а правила сайта открывают только плоский адрес рубрики.
+ *
+ * @param WP_Term|int|string $term Рубрика, её ID или ярлык.
+ * @return string
+ */
+function os_product_cat_url( $term ) {
+	if ( is_numeric( $term ) ) {
+		$term = get_term( (int) $term, 'product_cat' );
+	} elseif ( is_string( $term ) ) {
+		$term = get_term_by( 'slug', $term, 'product_cat' );
+	}
+
+	if ( ! $term instanceof WP_Term || 'product_cat' !== $term->taxonomy ) {
+		return os_catalog_url();
+	}
+
+	return home_url( '/catalog/' . $term->slug . '/' );
+}
+
+/**
+ * Подменяет иерархический permalink рубрики на плоский рабочий адрес.
+ *
+ * @param string  $url      Исходный адрес.
+ * @param WP_Term $term     Рубрика.
+ * @param string  $taxonomy Таксономия.
+ * @return string
+ */
+function os_product_cat_term_link( $url, $term, $taxonomy ) {
+	if ( 'product_cat' !== $taxonomy || ! $term instanceof WP_Term ) {
+		return $url;
+	}
+
+	return os_product_cat_url( $term );
+}
+add_filter( 'term_link', 'os_product_cat_term_link', 10, 3 );
 
 /**
  * URL опубликованной страницы по ярлыку.
@@ -478,14 +534,44 @@ function os_product_image_url( $product ) {
 }
 
 /**
+ * Собрать URL фото по списку вложений.
+ *
+ * @param array<int, int> $ids          ID вложений.
+ * @param string          $fallback_alt Запасной alt.
+ * @return array<int, array{full: string, thumb: string, alt: string}>
+ */
+function os_gallery_items_from_ids( $ids, $fallback_alt = '' ) {
+	$items = array();
+
+	foreach ( $ids as $image_id ) {
+		$image_id = (int) $image_id;
+		if ( ! $image_id ) {
+			continue;
+		}
+		$full  = wp_get_attachment_image_url( $image_id, 'large' );
+		$thumb = wp_get_attachment_image_url( $image_id, 'thumbnail' );
+		if ( ! $full ) {
+			continue;
+		}
+		$alt     = (string) get_post_meta( $image_id, '_wp_attachment_image_alt', true );
+		$items[] = array(
+			'full'  => $full,
+			'thumb' => $thumb ? $thumb : $full,
+			'alt'   => $alt ? $alt : $fallback_alt,
+		);
+	}
+
+	return $items;
+}
+
+/**
  * Фото карточки: главное изображение и галерея, иначе запасная картинка.
  *
  * @param WC_Product $product Товар.
  * @return array<int, array{full: string, thumb: string, alt: string}>
  */
 function os_product_gallery_items( $product ) {
-	$items = array();
-	$ids   = array();
+	$ids = array();
 
 	if ( $product instanceof WC_Product ) {
 		$main_id = (int) $product->get_image_id();
@@ -500,30 +586,104 @@ function os_product_gallery_items( $product ) {
 		}
 	}
 
-	foreach ( $ids as $image_id ) {
-		$full  = wp_get_attachment_image_url( $image_id, 'large' );
-		$thumb = wp_get_attachment_image_url( $image_id, 'thumbnail' );
-		if ( ! $full ) {
-			continue;
-		}
-		$alt     = (string) get_post_meta( $image_id, '_wp_attachment_image_alt', true );
-		$items[] = array(
-			'full'  => $full,
-			'thumb' => $thumb ? $thumb : $full,
-			'alt'   => $alt,
-		);
-	}
+	$fallback_alt = $product instanceof WC_Product ? $product->get_name() : '';
+	$items        = os_gallery_items_from_ids( $ids, $fallback_alt );
 
 	if ( ! $items ) {
 		$fallback = os_product_image_url( $product );
 		$items[]  = array(
 			'full'  => $fallback,
 			'thumb' => $fallback,
-			'alt'   => $product instanceof WC_Product ? $product->get_name() : '',
+			'alt'   => $fallback_alt,
 		);
 	}
 
 	return $items;
+}
+
+/**
+ * Галерея вариации: своё фото и доп. снимки, иначе галерея родителя.
+ *
+ * @param WC_Product|null $variation Вариация.
+ * @param WC_Product      $parent    Родительский товар.
+ * @return array<int, array{full: string, thumb: string, alt: string}>
+ */
+function os_variation_gallery_items( $variation, $parent ) {
+	$fallback_alt = $parent instanceof WC_Product ? $parent->get_name() : '';
+	$own_id       = $variation instanceof WC_Product ? (int) get_post_thumbnail_id( $variation->get_id() ) : 0;
+
+	if ( $own_id ) {
+		$ids = array( $own_id );
+		$raw = (string) get_post_meta( $variation->get_id(), '_product_image_gallery', true );
+		if ( $raw ) {
+			foreach ( explode( ',', $raw ) as $gallery_id ) {
+				$gallery_id = (int) $gallery_id;
+				if ( $gallery_id && ! in_array( $gallery_id, $ids, true ) ) {
+					$ids[] = $gallery_id;
+				}
+			}
+		}
+		$items = os_gallery_items_from_ids( $ids, $fallback_alt );
+		if ( $items ) {
+			return $items;
+		}
+	}
+
+	return os_product_gallery_items( $parent );
+}
+
+/**
+ * Данные вариаций для карточки товара.
+ *
+ * @param WC_Product $product Товар.
+ * @return array<int, array<string, mixed>>
+ */
+function os_product_variations_payload( $product ) {
+	if ( ! $product instanceof WC_Product_Variable ) {
+		return array();
+	}
+
+	$payload = array();
+	foreach ( $product->get_available_variations() as $variation ) {
+		$image = isset( $variation['image'] ) && is_array( $variation['image'] ) ? $variation['image'] : array();
+		$payload[] = array(
+			'variation_id'   => (int) $variation['variation_id'],
+			'attributes'     => isset( $variation['attributes'] ) ? $variation['attributes'] : array(),
+			'sku'            => isset( $variation['sku'] ) ? (string) $variation['sku'] : '',
+			'price_html'     => '',
+			'is_in_stock'    => ! empty( $variation['is_in_stock'] ),
+			'is_purchasable' => ! empty( $variation['is_purchasable'] ),
+			'stock_label'    => '',
+			'image'          => array(
+				'full'  => ! empty( $image['full_src'] ) ? $image['full_src'] : ( ! empty( $image['src'] ) ? $image['src'] : '' ),
+				'thumb' => ! empty( $image['gallery_thumbnail_src'] ) ? $image['gallery_thumbnail_src'] : ( ! empty( $image['thumb_src'] ) ? $image['thumb_src'] : '' ),
+				'alt'   => ! empty( $image['alt'] ) ? $image['alt'] : '',
+			),
+		);
+		$variation_obj = wc_get_product( (int) $variation['variation_id'] );
+		$gallery_items = os_variation_gallery_items( $variation_obj, $product );
+		$payload[ count( $payload ) - 1 ]['gallery'] = $gallery_items;
+		if ( $gallery_items ) {
+			$payload[ count( $payload ) - 1 ]['image'] = array(
+				'full'  => $gallery_items[0]['full'],
+				'thumb' => $gallery_items[0]['thumb'],
+				'alt'   => $gallery_items[0]['alt'],
+			);
+		}
+		if ( $variation_obj instanceof WC_Product ) {
+			$payload[ count( $payload ) - 1 ]['price_html']  = os_product_card_price_html( $variation_obj );
+			$payload[ count( $payload ) - 1 ]['stock_label'] = os_product_stock_label( $variation_obj );
+			$payload[ count( $payload ) - 1 ]['brand']       = os_product_brand( $variation_obj );
+			$payload[ count( $payload ) - 1 ]['volume']      = os_product_volume_slug( $variation_obj );
+			if ( ! $payload[ count( $payload ) - 1 ]['sku'] ) {
+				$payload[ count( $payload ) - 1 ]['sku'] = (string) $variation_obj->get_id();
+			}
+		} elseif ( isset( $variation['price_html'] ) ) {
+			$payload[ count( $payload ) - 1 ]['price_html'] = $variation['price_html'];
+		}
+	}
+
+	return $payload;
 }
 
 /**
@@ -641,6 +801,141 @@ function os_cart_count_fragment( $fragments ) {
 	return $fragments;
 }
 add_filter( 'woocommerce_add_to_cart_fragments', 'os_cart_count_fragment' );
+
+/**
+ * Компактная запись суммы без лишних копеек.
+ *
+ * @param float|string $amount Сумма.
+ * @return string
+ */
+function os_compact_price_number( $amount ) {
+	$amount   = (float) $amount;
+	$decimals = ( abs( $amount - round( $amount ) ) < 0.001 ) ? 0 : 2;
+
+	return number_format( $amount, $decimals, ',', ' ' );
+}
+
+/**
+ * Сумма цены карточки: целая часть, копейки только если они не нулевые.
+ *
+ * @param float|string $amount Сумма.
+ * @return string
+ */
+function os_card_price_amount_html( $amount ) {
+	$currency = get_woocommerce_currency_symbol();
+
+	return '<span class="woocommerce-Price-amount amount"><bdi>' . esc_html( os_compact_price_number( $amount ) ) . ' <span class="woocommerce-Price-currencySymbol" translate="no">' . esc_html( $currency ) . '</span></bdi></span>';
+}
+
+/**
+ * Дочерние товары групповой позиции.
+ *
+ * @param WC_Product $product Товар.
+ * @return WC_Product[]
+ */
+function os_grouped_child_products( $product ) {
+	if ( ! $product instanceof WC_Product || ! $product->is_type( 'grouped' ) ) {
+		return array();
+	}
+
+	$children = array();
+	foreach ( $product->get_children() as $child_id ) {
+		$child = wc_get_product( $child_id );
+		if ( $child instanceof WC_Product ) {
+			$children[] = $child;
+		}
+	}
+
+	return $children;
+}
+
+/**
+ * Диапазон цен дочерних товаров.
+ *
+ * @param WC_Product $product Групповой товар.
+ * @return array{0: float, 1: float}
+ */
+function os_grouped_price_bounds( $product ) {
+	$prices = array();
+	foreach ( os_grouped_child_products( $product ) as $child ) {
+		$price = (float) wc_get_price_to_display( $child );
+		if ( $price > 0 ) {
+			$prices[] = $price;
+		}
+	}
+
+	if ( ! $prices ) {
+		return array( 0.0, 0.0 );
+	}
+
+	return array( min( $prices ), max( $prices ) );
+}
+
+/**
+ * Компактный диапазон цены в одну строку.
+ *
+ * @param float $min Минимум.
+ * @param float $max Максимум.
+ * @return string
+ */
+function os_card_price_range_html( $min, $max ) {
+	$currency = get_woocommerce_currency_symbol();
+	$label    = sprintf(
+		/* translators: 1: minimum price, 2: maximum price, 3: currency symbol */
+		__( 'от %1$s до %2$s %3$s', 'os' ),
+		os_compact_price_number( $min ),
+		os_compact_price_number( $max ),
+		$currency
+	);
+
+	return '<span class="sku-buy__range"><span>' . esc_html( os_compact_price_number( $min ) ) . '</span><span class="sku-buy__range-sep" aria-hidden="true">–</span><span>' . esc_html( os_compact_price_number( $max ) ) . '</span><span class="sku-buy__range-cur">' . esc_html( $currency ) . '</span></span><span class="screen-reader-text">' . esc_html( $label ) . '</span>';
+}
+
+/**
+ * Цена для карточки товара: у вариативного без выбора — диапазон в одну строку.
+ *
+ * @param WC_Product $product Товар.
+ * @return string
+ */
+function os_product_card_price_html( $product ) {
+	if ( ! $product instanceof WC_Product ) {
+		return '';
+	}
+
+	if ( $product->is_type( 'variable' ) ) {
+		$min = (float) $product->get_variation_price( 'min', true );
+		$max = (float) $product->get_variation_price( 'max', true );
+
+		if ( $min > 0 && $max > 0 && $min !== $max ) {
+			return os_card_price_range_html( $min, $max );
+		}
+	}
+
+	if ( $product->is_type( 'grouped' ) ) {
+		list( $min, $max ) = os_grouped_price_bounds( $product );
+		if ( $min > 0 && $max > 0 && $min !== $max ) {
+			return os_card_price_range_html( $min, $max );
+		}
+		if ( $min > 0 ) {
+			return '<span class="price">' . os_card_price_amount_html( $min ) . '</span>';
+		}
+	}
+
+	$display_price = (float) wc_get_price_to_display( $product );
+	$regular_raw   = $product->get_regular_price();
+	$sale_raw      = $product->get_sale_price();
+
+	if ( $product->is_on_sale() && '' !== $regular_raw && '' !== $sale_raw ) {
+		$regular = (float) wc_get_price_to_display( $product, array( 'price' => $regular_raw ) );
+		$sale    = (float) wc_get_price_to_display( $product, array( 'price' => $sale_raw ) );
+
+		if ( $regular > $sale ) {
+			return '<span class="price"><del aria-hidden="true">' . os_card_price_amount_html( $regular ) . '</del><span class="screen-reader-text">' . esc_html( sprintf( /* translators: %s: regular price */ __( 'Первоначальная цена: %s', 'os' ), os_compact_price_number( $regular ) . ' ' . get_woocommerce_currency_symbol() ) ) . '</span><ins aria-hidden="true">' . os_card_price_amount_html( $sale ) . '</ins><span class="screen-reader-text">' . esc_html( sprintf( /* translators: %s: sale price */ __( 'Текущая цена: %s', 'os' ), os_compact_price_number( $sale ) . ' ' . get_woocommerce_currency_symbol() ) ) . '</span></span>';
+		}
+	}
+
+	return '<span class="price">' . os_card_price_amount_html( $display_price ) . '</span>';
+}
 
 /**
  * Подпись остатка.
@@ -898,4 +1193,572 @@ function os_filter_hidden_cats_from_menu( $items ) {
 	return $filtered;
 }
 add_filter( 'wp_nav_menu_objects', 'os_filter_hidden_cats_from_menu' );
+
+/**
+ * Бренд товара: мета-поле или первое слово названия.
+ *
+ * @param WC_Product $product Товар.
+ * @return string
+ */
+function os_product_brand( $product ) {
+	$term = os_product_brand_term( $product );
+	return $term ? (string) $term->name : '';
+}
+
+/**
+ * Термин бренда из таксономии product_brand.
+ *
+ * @param WC_Product $product Товар.
+ * @return WP_Term|null
+ */
+function os_product_brand_term( $product ) {
+	if ( ! $product instanceof WC_Product || ! taxonomy_exists( 'product_brand' ) ) {
+		return null;
+	}
+
+	$terms = get_the_terms( $product->get_id(), 'product_brand' );
+	if ( ( empty( $terms ) || is_wp_error( $terms ) ) && $product->is_type( 'variation' ) ) {
+		$terms = get_the_terms( $product->get_parent_id(), 'product_brand' );
+	}
+	if ( empty( $terms ) || is_wp_error( $terms ) ) {
+		return null;
+	}
+
+	return $terms[0];
+}
+
+/**
+ * Slug бренда для сравнения аналогов.
+ *
+ * @param WC_Product $product Товар.
+ * @return string
+ */
+function os_product_brand_key( $product ) {
+	$term = os_product_brand_term( $product );
+	return $term ? (string) $term->slug : '';
+}
+
+/**
+ * Разрешает назначать product_brand вариациям.
+ */
+function os_register_brand_for_variations() {
+	if ( taxonomy_exists( 'product_brand' ) ) {
+		register_taxonomy_for_object_type( 'product_brand', 'product_variation' );
+	}
+}
+add_action( 'init', 'os_register_brand_for_variations', 30 );
+
+/**
+ * Slug объёма товара или вариации.
+ *
+ * @param WC_Product $product Товар.
+ * @return string
+ */
+function os_product_volume_slug( $product ) {
+	if ( ! $product instanceof WC_Product ) {
+		return '';
+	}
+
+	if ( $product->is_type( 'variation' ) ) {
+		$attrs = $product->get_attributes();
+		if ( ! empty( $attrs['pa_obem'] ) ) {
+			return (string) $attrs['pa_obem'];
+		}
+	}
+
+	$terms = wc_get_product_terms( $product->get_id(), 'pa_obem', array( 'fields' => 'slugs' ) );
+	if ( ! empty( $terms ) && ! is_wp_error( $terms ) && 1 === count( $terms ) ) {
+		return (string) $terms[0];
+	}
+
+	return '';
+}
+
+/**
+ * Самая глубокая рубрика товара.
+ *
+ * @param int $product_id ID товара.
+ * @return int
+ */
+function os_product_deepest_cat_id( $product_id ) {
+	$terms = get_the_terms( $product_id, 'product_cat' );
+	if ( empty( $terms ) || is_wp_error( $terms ) ) {
+		return 0;
+	}
+
+	$best_id    = 0;
+	$best_depth = -1;
+	foreach ( $terms as $term ) {
+		$depth = count( get_ancestors( (int) $term->term_id, 'product_cat' ) );
+		if ( $depth > $best_depth ) {
+			$best_depth = $depth;
+			$best_id    = (int) $term->term_id;
+		}
+	}
+
+	return $best_id;
+}
+
+/**
+ * Применяемость товара: список марка/модель.
+ *
+ * @param WC_Product $product Товар.
+ * @return array<int, array{make: string, model: string, make_name: string, model_name: string, key: string}>
+ */
+function os_product_fitment( $product ) {
+	if ( ! $product instanceof WC_Product ) {
+		return array();
+	}
+
+	$raw = $product->get_meta( '_os_fitment' );
+	if ( is_string( $raw ) && '' !== $raw ) {
+		$decoded = json_decode( $raw, true );
+		$raw     = is_array( $decoded ) ? $decoded : array();
+	}
+	if ( ! is_array( $raw ) ) {
+		return array();
+	}
+
+	$tree = os_mock_vehicle_tree();
+	$rows = array();
+	foreach ( $raw as $item ) {
+		$make  = '';
+		$model = '';
+		if ( is_string( $item ) && false !== strpos( $item, ':' ) ) {
+			list( $make, $model ) = array_pad( explode( ':', $item, 2 ), 2, '' );
+		} elseif ( is_array( $item ) ) {
+			$make  = isset( $item['make'] ) ? (string) $item['make'] : '';
+			$model = isset( $item['model'] ) ? (string) $item['model'] : '';
+		}
+		$make  = sanitize_title( $make );
+		$model = sanitize_title( $model );
+		if ( ! $make || ! $model ) {
+			continue;
+		}
+		$rows[] = array(
+			'make'       => $make,
+			'model'      => $model,
+			'make_name'  => isset( $tree[ $make ]['name'] ) ? $tree[ $make ]['name'] : $make,
+			'model_name' => isset( $tree[ $make ]['models'][ $model ]['name'] ) ? $tree[ $make ]['models'][ $model ]['name'] : $model,
+			'key'        => $make . ':' . $model,
+		);
+	}
+
+	return $rows;
+}
+
+/**
+ * Ключи применяемости вида make:model.
+ *
+ * @param WC_Product $product Товар.
+ * @return array<int, string>
+ */
+function os_product_fitment_keys( $product ) {
+	return array_values(
+		array_unique(
+			array_map(
+				static function ( $row ) {
+					return $row['key'];
+				},
+				os_product_fitment( $product )
+			)
+		)
+	);
+}
+
+/**
+ * Текущий автомобиль из cookie витрины.
+ *
+ * @return array{make: string, model: string, year: string, engine: string}|null
+ */
+function os_current_vehicle() {
+	if ( empty( $_COOKIE['os_vehicle'] ) ) {
+		return null;
+	}
+
+	$raw  = wp_unslash( $_COOKIE['os_vehicle'] );
+	$data = json_decode( $raw, true );
+	if ( ! is_array( $data ) ) {
+		$data = json_decode( rawurldecode( $raw ), true );
+	}
+	if ( ! is_array( $data ) ) {
+		return null;
+	}
+
+	$make  = isset( $data['make'] ) ? sanitize_title( (string) $data['make'] ) : '';
+	$model = isset( $data['model'] ) ? sanitize_title( (string) $data['model'] ) : '';
+	if ( ! $make || ! $model ) {
+		return null;
+	}
+
+	return array(
+		'make'   => $make,
+		'model'  => $model,
+		'year'   => isset( $data['year'] ) ? sanitize_text_field( (string) $data['year'] ) : '',
+		'engine' => isset( $data['engine'] ) ? sanitize_text_field( (string) $data['engine'] ) : '',
+	);
+}
+
+/**
+ * Подпись выбранного автомобиля.
+ *
+ * @param array<string, string>|null $vehicle Автомобиль.
+ * @return string
+ */
+function os_vehicle_label( $vehicle ) {
+	if ( ! is_array( $vehicle ) || empty( $vehicle['make'] ) || empty( $vehicle['model'] ) ) {
+		return __( 'Автомобиль не выбран', 'os' );
+	}
+
+	$tree  = os_mock_vehicle_tree();
+	$make  = isset( $tree[ $vehicle['make'] ]['name'] ) ? $tree[ $vehicle['make'] ]['name'] : $vehicle['make'];
+	$model = isset( $tree[ $vehicle['make'] ]['models'][ $vehicle['model'] ]['name'] ) ? $tree[ $vehicle['make'] ]['models'][ $vehicle['model'] ]['name'] : $vehicle['model'];
+	$label = $make . ' ' . $model;
+	if ( ! empty( $vehicle['year'] ) ) {
+		$label .= ', ' . $vehicle['year'];
+	}
+	if ( ! empty( $vehicle['engine'] ) ) {
+		$label .= ' · ' . $vehicle['engine'];
+	}
+
+	return $label;
+}
+
+/**
+ * Подходит ли товар к выбранной машине.
+ *
+ * @param WC_Product                      $product Товар.
+ * @param array<string, string>|null      $vehicle Автомобиль.
+ * @return bool
+ */
+function os_product_fits_vehicle( $product, $vehicle ) {
+	if ( ! is_array( $vehicle ) || empty( $vehicle['make'] ) || empty( $vehicle['model'] ) ) {
+		return true;
+	}
+
+	return in_array( $vehicle['make'] . ':' . $vehicle['model'], os_product_fitment_keys( $product ), true );
+}
+
+/**
+ * Состояние блока проверки применяемости.
+ *
+ * @param WC_Product $product Товар.
+ * @return array{class: string, title: string, text: string, action: string}
+ */
+function os_product_fit_state( $product ) {
+	$vehicle = os_current_vehicle();
+	$picker  = os_page_url( 'podbor-po-avto' );
+
+	if ( ! $vehicle ) {
+		return array(
+			'class'  => 'sku-fit',
+			'title'  => __( 'Автомобиль не выбран', 'os' ),
+			'text'   => __( 'Выберите машину, чтобы сразу увидеть, встанет ли деталь.', 'os' ),
+			'action' => __( 'Выбрать авто', 'os' ),
+			'url'    => $picker,
+		);
+	}
+
+	$fits = os_product_fits_vehicle( $product, $vehicle );
+	return array(
+		'class'  => $fits ? 'sku-fit is-ok' : 'sku-fit is-miss',
+		'title'  => os_vehicle_label( $vehicle ),
+		'text'   => $fits
+			? __( 'Деталь указана в применяемости этой машины.', 'os' )
+			: __( 'Эта позиция не привязана к выбранной машине. Проверьте OEM или выберите аналог.', 'os' ),
+		'action' => __( 'Сменить авто', 'os' ),
+		'url'    => $picker,
+	);
+}
+
+/**
+ * Нормализованное название товара для разбора типа детали.
+ *
+ * @param WC_Product $product Товар.
+ * @return string
+ */
+function os_product_name_key( $product ) {
+	$name = $product instanceof WC_Product ? (string) $product->get_name() : '';
+	return function_exists( 'mb_strtolower' ) ? mb_strtolower( $name, 'UTF-8' ) : strtolower( $name );
+}
+
+/**
+ * Есть ли фрагмент в нормализованном названии.
+ *
+ * @param string $name   Название.
+ * @param string $needle Фрагмент.
+ * @return bool
+ */
+function os_name_has( $name, $needle ) {
+	if ( function_exists( 'mb_strpos' ) ) {
+		return false !== mb_strpos( $name, $needle );
+	}
+
+	return false !== strpos( $name, $needle );
+}
+
+/**
+ * Тип детали для подбора аналогов.
+ *
+ * Сначала берём мета-поле `_os_part_kind`, иначе определяем по названию и типу товара.
+ *
+ * @param WC_Product $product Товар.
+ * @return string
+ */
+function os_product_part_kind( $product ) {
+	if ( ! $product instanceof WC_Product ) {
+		return '';
+	}
+
+	$meta = sanitize_title( (string) $product->get_meta( '_os_part_kind' ) );
+	if ( '' !== $meta ) {
+		return $meta;
+	}
+
+	$name = os_product_name_key( $product );
+
+	if ( $product->is_type( 'grouped' ) || os_name_has( $name, 'комплект' ) ) {
+		if ( os_name_has( $name, 'фильтр' ) ) {
+			return 'filter-kit';
+		}
+		return 'kit';
+	}
+	if ( os_name_has( $name, 'фильтр маслян' ) ) {
+		return 'filter-oil';
+	}
+	if ( os_name_has( $name, 'фильтр воздуш' ) ) {
+		return 'filter-air';
+	}
+	if ( os_name_has( $name, 'фильтр салон' ) ) {
+		return 'filter-cabin';
+	}
+	if ( os_name_has( $name, 'свеч' ) ) {
+		return 'spark-plug';
+	}
+	if ( os_name_has( $name, 'ремень' ) ) {
+		return 'belt';
+	}
+	if ( os_name_has( $name, 'колодк' ) ) {
+		if ( os_name_has( $name, 'задн' ) ) {
+			return 'pads-rear';
+		}
+		if ( os_name_has( $name, 'передн' ) ) {
+			return 'pads-front';
+		}
+		return 'pads';
+	}
+	if ( os_name_has( $name, 'масло' ) ) {
+		return 'oil-engine';
+	}
+	if ( os_name_has( $name, 'амортизатор' ) ) {
+		return 'shock';
+	}
+	if ( os_name_has( $name, 'акб' ) || os_name_has( $name, 'аккумулятор' ) ) {
+		return 'battery';
+	}
+
+	return '';
+}
+
+/**
+ * Ключевые характеристики товара для сравнения аналогов.
+ *
+ * @param WC_Product $product Товар.
+ * @return array<int, string>
+ */
+function os_product_analog_kinds( $product ) {
+	$kind = os_product_part_kind( $product );
+	$kinds = $kind ? array( $kind ) : array();
+
+	if ( $product instanceof WC_Product && $product->is_type( 'grouped' ) ) {
+		foreach ( os_grouped_child_products( $product ) as $child ) {
+			$child_kind = os_product_part_kind( $child );
+			if ( $child_kind ) {
+				$kinds[] = $child_kind;
+			}
+		}
+	}
+
+	return array_values( array_unique( $kinds ) );
+}
+
+/**
+ * Совпадают ли ключевые характеристики двух товаров.
+ *
+ * @param WC_Product $product Товар.
+ * @param WC_Product $analog  Кандидат.
+ * @return bool
+ */
+function os_product_analog_matches( $product, $analog ) {
+	$kinds        = os_product_analog_kinds( $product );
+	$analog_kind  = os_product_part_kind( $analog );
+	$product_kind = os_product_part_kind( $product );
+
+	if ( $kinds && $analog_kind && ! in_array( $analog_kind, $kinds, true ) ) {
+		return false;
+	}
+	if ( $product_kind && ! $analog_kind ) {
+		return false;
+	}
+
+	$volume        = os_product_volume_slug( $product );
+	$analog_volume = os_product_volume_slug( $analog );
+	if ( $volume && $analog_volume && $volume !== $analog_volume ) {
+		return false;
+	}
+
+	return true;
+}
+
+/**
+ * Аналоги товара: та же рубрика и характеристики, другой бренд.
+ *
+ * @param WC_Product $product Товар.
+ * @param int        $limit   Сколько позиций вернуть.
+ * @return array<int, WC_Product>
+ */
+function os_product_analogs( $product, $limit = 24 ) {
+	if ( ! $product instanceof WC_Product ) {
+		return array();
+	}
+
+	$deepest_cat = os_product_deepest_cat_id( $product->get_id() );
+	$brand_key   = os_product_brand_key( $product );
+	$exclude_ids = array( $product->get_id() );
+	if ( $product->is_type( 'grouped' ) ) {
+		$exclude_ids = array_merge( $exclude_ids, array_map( 'intval', $product->get_children() ) );
+	}
+	$query_args  = array(
+		'post_type'      => 'product',
+		'post_status'    => 'publish',
+		'posts_per_page' => 100,
+		'post__not_in'   => $exclude_ids,
+		'fields'         => 'ids',
+	);
+
+	if ( $deepest_cat ) {
+		$query_args['tax_query'] = array(
+			array(
+				'taxonomy' => 'product_cat',
+				'field'    => 'term_id',
+				'terms'    => array( $deepest_cat ),
+			),
+		);
+	}
+
+	$query = new WP_Query( $query_args );
+	$ids   = array();
+	foreach ( $query->posts as $analog_id ) {
+		$analog = wc_get_product( $analog_id );
+		if ( ! $analog instanceof WC_Product || ! $analog->is_visible() ) {
+			continue;
+		}
+		$analog_brand = os_product_brand_key( $analog );
+		if ( $brand_key && $analog_brand && $analog_brand === $brand_key ) {
+			continue;
+		}
+		if ( ! os_product_analog_matches( $product, $analog ) ) {
+			continue;
+		}
+		$ids[] = (int) $analog_id;
+		if ( count( $ids ) >= $limit ) {
+			break;
+		}
+	}
+
+	if ( empty( $ids ) ) {
+		$meta_ids = $product->get_meta( '_os_analogs' );
+		if ( is_string( $meta_ids ) && '' !== $meta_ids ) {
+			$decoded  = json_decode( $meta_ids, true );
+			$meta_ids = is_array( $decoded ) ? $decoded : preg_split( '/\s*,\s*/', $meta_ids );
+		}
+		if ( is_array( $meta_ids ) ) {
+			foreach ( array_map( 'intval', $meta_ids ) as $analog_id ) {
+				if ( $analog_id <= 0 || in_array( $analog_id, $exclude_ids, true ) ) {
+					continue;
+				}
+				$analog = wc_get_product( $analog_id );
+				if ( ! $analog instanceof WC_Product || ! $analog->is_visible() ) {
+					continue;
+				}
+				$analog_brand = os_product_brand_key( $analog );
+				if ( $brand_key && $analog_brand && $analog_brand === $brand_key ) {
+					continue;
+				}
+				if ( ! os_product_analog_matches( $product, $analog ) ) {
+					continue;
+				}
+				$ids[] = $analog_id;
+				if ( count( $ids ) >= $limit ) {
+					break;
+				}
+			}
+		}
+	}
+
+	$analogs = array();
+	foreach ( array_slice( $ids, 0, $limit ) as $analog_id ) {
+		$analog = wc_get_product( $analog_id );
+		if ( $analog instanceof WC_Product && $analog->is_visible() && os_product_analog_matches( $product, $analog ) ) {
+			$analogs[] = $analog;
+		}
+	}
+
+	return $analogs;
+}
+
+/**
+ * Поле бренда у вариации: термин product_brand.
+ *
+ * @param int     $loop           Индекс вариации.
+ * @param array   $variation_data Данные вариации.
+ * @param WP_Post $variation      Вариация.
+ */
+function os_variation_brand_field( $loop, $variation_data, $variation ) {
+	$terms   = taxonomy_exists( 'product_brand' ) ? get_terms(
+		array(
+			'taxonomy'   => 'product_brand',
+			'hide_empty' => false,
+		)
+	) : array();
+	$current = wp_get_object_terms( $variation->ID, 'product_brand', array( 'fields' => 'ids' ) );
+	$current = ( ! empty( $current ) && ! is_wp_error( $current ) ) ? (int) $current[0] : 0;
+
+	echo '<p class="form-row form-row-full"><label for="os_variation_brand_' . esc_attr( (string) $loop ) . '">' . esc_html__( 'Бренд', 'os' ) . '</label>';
+	echo '<select id="os_variation_brand_' . esc_attr( (string) $loop ) . '" name="os_variation_brand[' . esc_attr( (string) $loop ) . ']">';
+	echo '<option value="0">' . esc_html__( 'Как у товара', 'os' ) . '</option>';
+	if ( ! empty( $terms ) && ! is_wp_error( $terms ) ) {
+		foreach ( $terms as $term ) {
+			printf(
+				'<option value="%1$d"%2$s>%3$s</option>',
+				(int) $term->term_id,
+				selected( $current, (int) $term->term_id, false ),
+				esc_html( $term->name )
+			);
+		}
+	}
+	echo '</select></p>';
+}
+add_action( 'woocommerce_product_after_variable_attributes', 'os_variation_brand_field', 10, 3 );
+
+/**
+ * Сохраняет бренд вариации в таксономии product_brand.
+ *
+ * @param int $variation_id ID вариации.
+ * @param int $loop         Индекс.
+ */
+function os_variation_brand_save( $variation_id, $loop ) {
+	if ( ! taxonomy_exists( 'product_brand' ) || ! isset( $_POST['os_variation_brand'][ $loop ] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		return;
+	}
+
+	$term_id = absint( wp_unslash( $_POST['os_variation_brand'][ $loop ] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+	if ( $term_id ) {
+		wp_set_object_terms( $variation_id, array( $term_id ), 'product_brand' );
+		return;
+	}
+
+	wp_set_object_terms( $variation_id, array(), 'product_brand' );
+}
+add_action( 'woocommerce_save_product_variation', 'os_variation_brand_save', 10, 2 );
 
