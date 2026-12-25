@@ -1,0 +1,75 @@
+/* Адаптация статики ОСЬ под шаблоны WordPress. */
+
+.breadcrumbs,
+.crumbs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  color: var(--muted);
+  font-size: 14px;
+  margin-bottom: 18px;
+}
+
+.breadcrumbs ol,
+.breadcrumbs__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.breadcrumbs a,
+.crumbs a { text-decoration: underline; }
+
+body.admin-bar .header { top: 32px; }
+body.admin-bar .parts-side,
+body.admin-bar .sku-buy { top: 200px; }
+
+.page-home main { padding: 0; }
+.page-inner main { padding: 28px 0 10px; }
+
+.header .logo,
+.footer .logo { color: inherit; }
+
+.subnav .subnav__list,
+.mobile-nav .mobile-nav__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 22px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.mobile-nav .mobile-nav__list {
+  display: grid;
+  gap: 16px;
+}
+
+.subnav .subnav__list a,
+.mobile-nav .mobile-nav__list a {
+  color: inherit;
+}
+
+.catalog-page { padding-top: 8px; }
+.catalog-page .page-hero { margin-bottom: 22px; }
+.catalog-page .catalog-nav { margin-bottom: 32px; }
+.catalog-page .catalog-panel,
+.catalog-page .catalog-panel__tree,
+.catalog-page .catalog-tree__item { overflow: visible; }
+.header .catalog-mega { overflow: auto; }
+.cat small { color: #f0e6d4; font-size: 14px; margin-top: 4px; }
+
+a.catalog-btn {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+.sku-sheet .product { display: contents; }
+
+@media (max-width: 782px) {
+  body.admin-bar .header { top: 46px; }
+}

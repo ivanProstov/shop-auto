@@ -1,0 +1,14 @@
+/*
+Theme Name: Ось
+Theme URI: https://example.local/os
+Author: ОСЬ
+Description: Каркас темы магазина автозапчастей ОСЬ для WooCommerce. Серверный рендер, без JS-фреймворков.
+Version: 0.1.0
+Requires at least: 6.4
+Tested up to: 6.7
+Requires PHP: 8.1
+Text Domain: os
+Tags: e-commerce, custom-menu, translation-ready
+*/
+
+/* Основные стили лежат в assets/css/theme.css */
