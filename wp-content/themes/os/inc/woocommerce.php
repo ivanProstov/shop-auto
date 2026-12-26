@@ -1550,7 +1550,7 @@ function os_product_analog_matches( $product, $analog ) {
 
 
 /**
- * Аналоги товара: та же рубрика и характеристики, другой бренд.
+ * Аналоги товара: общая рубрика и характеристики, другой бренд.
  *
  * @param WC_Product $product Товар.
  * @param int        $limit   Сколько позиций вернуть.
@@ -1602,7 +1602,8 @@ function os_product_analog_ids( $product ) {
 		return array();
 	}
 
-	$deepest_cat = os_product_deepest_cat_id( $product->get_id() );
+	$cat_ids     = wp_get_post_terms( $product->get_id(), 'product_cat', array( 'fields' => 'ids' ) );
+	$cat_ids     = is_wp_error( $cat_ids ) ? array() : array_values( array_filter( array_map( 'intval', (array) $cat_ids ) ) );
 	$brand_key   = os_product_brand_key( $product );
 	$exclude_ids = array( $product->get_id() );
 	if ( $product->is_type( 'grouped' ) ) {
@@ -1616,12 +1617,13 @@ function os_product_analog_ids( $product ) {
 		'fields'         => 'ids',
 	);
 
-	if ( $deepest_cat ) {
+	if ( $cat_ids ) {
 		$query_args['tax_query'] = array(
 			array(
-				'taxonomy' => 'product_cat',
-				'field'    => 'term_id',
-				'terms'    => array( $deepest_cat ),
+				'taxonomy'         => 'product_cat',
+				'field'            => 'term_id',
+				'terms'            => $cat_ids,
+				'include_children' => false,
 			),
 		);
 	}
