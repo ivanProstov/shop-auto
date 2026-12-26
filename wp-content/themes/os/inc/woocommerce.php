@@ -1027,6 +1027,115 @@ function os_search_product_sku( $search, $query ) {
 add_filter( 'posts_search', 'os_search_product_sku', 20, 2 );
 
 /**
+ * Текущий поисковый запрос каталога без крайних пробелов.
+ *
+ * @return string
+ */
+function os_catalog_search_query() {
+	return trim( (string) get_search_query() );
+}
+
+/**
+ * Куда вернуть покупателя после сброса поиска.
+ *
+ * @return string
+ */
+function os_catalog_search_reset_url() {
+	if ( function_exists( 'is_product_taxonomy' ) && is_product_taxonomy() ) {
+		$term = get_queried_object();
+		if ( $term instanceof WP_Term && 'product_cat' === $term->taxonomy ) {
+			$link = get_term_link( $term );
+			if ( ! is_wp_error( $link ) ) {
+				return $link;
+			}
+		}
+	}
+
+	return os_shop_url();
+}
+
+/**
+ * Пустой поиск товаров возвращает полный каталог.
+ */
+function os_redirect_empty_product_search() {
+	if ( is_admin() || ! is_search() ) {
+		return;
+	}
+
+	if ( '' !== os_catalog_search_query() ) {
+		return;
+	}
+
+	wp_safe_redirect( os_shop_url() );
+	exit;
+}
+add_action( 'template_redirect', 'os_redirect_empty_product_search', 3 );
+
+/**
+ * Заголовок поиска без пустых кавычек, если запрос пустой.
+ *
+ * @param string $title Заголовок архива.
+ * @return string
+ */
+function os_search_page_title( $title ) {
+	if ( ! is_search() ) {
+		return $title;
+	}
+
+	$query = os_catalog_search_query();
+	if ( '' === $query ) {
+		return __( 'Поиск', 'os' );
+	}
+
+	return sprintf(
+		/* translators: %s search query */
+		__( 'Результат поиска: «%s»', 'os' ),
+		$query
+	);
+}
+add_filter( 'woocommerce_page_title', 'os_search_page_title' );
+
+/**
+ * Крошка поиска без пустых кавычек.
+ *
+ * @param array<int, array<int, string>> $crumbs Крошки WooCommerce.
+ * @return array<int, array<int, string>>
+ */
+function os_search_breadcrumb( $crumbs ) {
+	if ( ! is_search() || ! is_array( $crumbs ) || empty( $crumbs ) ) {
+		return $crumbs;
+	}
+
+	$last = count( $crumbs ) - 1;
+	$query = os_catalog_search_query();
+	$crumbs[ $last ][0] = '' === $query
+		? __( 'Поиск', 'os' )
+		: sprintf(
+			/* translators: %s search query */
+			__( 'Результат поиска «%s»', 'os' ),
+			$query
+		);
+
+	return $crumbs;
+}
+add_filter( 'woocommerce_get_breadcrumb', 'os_search_breadcrumb' );
+
+/**
+ * Крестик сброса поиска, если запрос уже выполнен.
+ */
+function os_search_clear_button() {
+	if ( '' === os_catalog_search_query() ) {
+		return;
+	}
+	?>
+	<a class="search-clear" href="<?php echo esc_url( os_catalog_search_reset_url() ); ?>" aria-label="<?php esc_attr_e( 'Сбросить поиск', 'os' ); ?>">
+		<span aria-hidden="true">&times;</span>
+	</a>
+	<?php
+}
+
+
+/**
  * Страница /catalog/ занимает ярлык, поэтому архивы рубрик
  * /catalog/имя-рубрики/ добавляем отдельными правилами.
  */

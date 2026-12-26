@@ -50,9 +50,10 @@ $os_has_menu   = has_nav_menu( 'primary' );
 			<span><strong><?php bloginfo( 'name' ); ?></strong><small><?php esc_html_e( 'автозапчасти', 'os' ); ?></small></span>
 		</a>
 		<button class="catalog-btn" type="button" data-catalog-toggle aria-expanded="false" aria-controls="catalog-mega" aria-haspopup="true"><?php esc_html_e( 'Каталог', 'os' ); ?></button>
-		<form class="header-search" action="<?php echo esc_url( home_url( '/' ) ); ?>" method="get" role="search">
+		<form class="header-search" action="<?php echo esc_url( home_url( '/' ) ); ?>" method="get" role="search" data-search-reset="<?php echo esc_url( os_catalog_search_reset_url() ); ?>">
 			<input type="hidden" name="post_type" value="product">
-			<input type="search" name="s" placeholder="<?php esc_attr_e( 'Искать по названию, артикулу или VIN', 'os' ); ?>" aria-label="<?php esc_attr_e( 'Поиск по названию, артикулу или VIN', 'os' ); ?>" value="<?php echo esc_attr( get_search_query() ); ?>">
+			<input type="search" name="s" placeholder="<?php esc_attr_e( 'Поиск по названию, описанию или артикулу', 'os' ); ?>" aria-label="<?php esc_attr_e( 'Поиск по названию, описанию или артикулу', 'os' ); ?>" value="<?php echo esc_attr( os_catalog_search_query() ); ?>">
+			<?php os_search_clear_button(); ?>
 			<button class="btn" type="submit"><?php esc_html_e( 'Найти', 'os' ); ?></button>
 		</form>
 		<div class="header__actions">

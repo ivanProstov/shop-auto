@@ -60,9 +60,10 @@ $vehicle    = os_picker_current_vehicle();
 			</form>
 		</aside>
 		<section class="parts-main">
-			<form class="search-panel" action="<?php echo esc_url( home_url( '/' ) ); ?>" method="get">
+			<form class="search-panel" action="<?php echo esc_url( home_url( '/' ) ); ?>" method="get" data-search-reset="<?php echo esc_url( os_catalog_search_reset_url() ); ?>">
 				<input type="hidden" name="post_type" value="product">
-				<input type="search" name="s" placeholder="<?php esc_attr_e( 'Поиск по результату: артикул, OEM или название', 'os' ); ?>" aria-label="<?php esc_attr_e( 'Поиск по каталогу', 'os' ); ?>">
+				<input type="search" name="s" placeholder="<?php esc_attr_e( 'Поиск по названию, описанию или артикулу', 'os' ); ?>" aria-label="<?php esc_attr_e( 'Поиск по названию, описанию или артикулу', 'os' ); ?>" value="<?php echo esc_attr( os_catalog_search_query() ); ?>">
+				<?php os_search_clear_button(); ?>
 				<button class="btn btn--dark" type="submit"><?php esc_html_e( 'Найти', 'os' ); ?></button>
 			</form>
 			<div class="parts-toolbar">

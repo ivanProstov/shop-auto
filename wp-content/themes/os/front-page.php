@@ -40,9 +40,9 @@ $featured   = new WP_Query(
 					<button type="button" data-finder-tab="vin"><?php esc_html_e( 'По VIN', 'os' ); ?></button>
 				</div>
 				<?php get_template_part( 'template-parts/vehicle', 'finder', array( 'action' => $catalog ) ); ?>
-				<form data-finder-sku action="<?php echo esc_url( home_url( '/' ) ); ?>" method="get" hidden>
+				<form data-finder-sku action="<?php echo esc_url( home_url( '/' ) ); ?>" method="get" hidden data-search-reset="<?php echo esc_url( os_shop_url() ); ?>">
 					<input type="hidden" name="post_type" value="product">
-					<label class="field"><?php esc_html_e( 'Артикул или OEM', 'os' ); ?><input type="search" name="s" placeholder="OS-1001 или 04152-YZZA6"></label>
+					<label class="field"><?php esc_html_e( 'Название или артикул', 'os' ); ?><input type="search" name="s" placeholder="<?php esc_attr_e( 'Поиск по названию, описанию или артикулу', 'os' ); ?>"></label>
 					<button class="btn" type="submit"><?php esc_html_e( 'Найти', 'os' ); ?></button>
 				</form>
 				<form data-finder-vin action="<?php echo esc_url( os_page_url( 'garage' ) ); ?>" method="get" hidden>

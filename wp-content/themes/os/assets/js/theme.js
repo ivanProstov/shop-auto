@@ -1212,6 +1212,16 @@
     bindVehicleForm(finderRoot);
   });
 
+  document.querySelectorAll("form.header-search, form.search-panel, form[data-finder-sku]").forEach(function (form) {
+    form.addEventListener("submit", function (event) {
+      var input = form.querySelector('input[name="s"]');
+      var resetUrl = form.getAttribute("data-search-reset");
+      if (!input || input.value.trim() || !resetUrl) return;
+      event.preventDefault();
+      window.location.href = resetUrl;
+    });
+  });
+
   if (finder) {
 
     finder.querySelectorAll("[data-finder-tab]").forEach(function (button) {
