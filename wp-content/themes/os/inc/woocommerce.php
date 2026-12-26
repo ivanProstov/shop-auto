@@ -1521,6 +1521,49 @@ function os_product_analog_kinds( $product ) {
 }
 
 /**
+ * Один ли тип детали у двух товаров.
+ *
+ * Сначала сравниваем `_os_part_kind`. Если типа нет хотя бы у одного товара,
+ * берём самую глубокую рубрику `product_cat`.
+ *
+ * @param WC_Product $product Товар.
+ * @param WC_Product $analog  Кандидат.
+ * @return bool
+ */
+function os_product_analog_same_type( $product, $analog ) {
+	$product_kinds = os_product_analog_kinds( $product );
+	$analog_kind   = os_product_part_kind( $analog );
+
+	if ( $product_kinds && $analog_kind ) {
+		return in_array( $analog_kind, $product_kinds, true );
+	}
+
+	$product_cat = os_product_deepest_cat_id( $product->get_id() );
+	$analog_cat  = os_product_deepest_cat_id( $analog->get_id() );
+
+	return $product_cat && $product_cat === $analog_cat;
+}
+
+/**
+ * Совпадает ли применяемость аналога с текущей машиной или с машинами товара.
+ *
+ * Если машина выбрана, оба товара должны к ней подходить. Если машины нет,
+ * у товаров должна быть хотя бы одна общая машина с совместимыми параметрами.
+ *
+ * @param WC_Product $product Товар.
+ * @param WC_Product $analog  Кандидат.
+ * @return bool
+ */
+function os_product_analog_fitment_matches( $product, $analog ) {
+	$vehicle = function_exists( 'os_current_vehicle' ) ? os_current_vehicle() : null;
+	if ( $vehicle ) {
+		return os_product_fits_vehicle( $product, $vehicle ) && os_product_fits_vehicle( $analog, $vehicle );
+	}
+
+	return os_product_analogs_share_vehicle( $product, $analog );
+}
+
+/**
  * Совпадают ли ключевые характеристики двух товаров.
  *
  * @param WC_Product $product Товар.
@@ -1528,14 +1571,7 @@ function os_product_analog_kinds( $product ) {
  * @return bool
  */
 function os_product_analog_matches( $product, $analog ) {
-	$kinds        = os_product_analog_kinds( $product );
-	$analog_kind  = os_product_part_kind( $analog );
-	$product_kind = os_product_part_kind( $product );
-
-	if ( $kinds && $analog_kind && ! in_array( $analog_kind, $kinds, true ) ) {
-		return false;
-	}
-	if ( $product_kind && ! $analog_kind ) {
+	if ( ! os_product_analog_same_type( $product, $analog ) ) {
 		return false;
 	}
 
@@ -1550,7 +1586,7 @@ function os_product_analog_matches( $product, $analog ) {
 
 
 /**
- * Аналоги товара: общая рубрика и характеристики, другой бренд.
+ * Аналоги товара: тот же тип детали, та же применяемость, другой бренд.
  *
  * @param WC_Product $product Товар.
  * @param int        $limit   Сколько позиций вернуть.
@@ -1565,7 +1601,7 @@ function os_product_analogs( $product, $limit = 0, $offset = 0 ) {
 	$analogs = array();
 	foreach ( $ids as $analog_id ) {
 		$analog = wc_get_product( $analog_id );
-		if ( $analog instanceof WC_Product && $analog->is_visible() && os_product_analog_matches( $product, $analog ) && os_product_analogs_share_vehicle( $product, $analog ) ) {
+		if ( $analog instanceof WC_Product && $analog->is_visible() && os_product_analog_matches( $product, $analog ) && os_product_analog_fitment_matches( $product, $analog ) ) {
 			$analogs[] = $analog;
 		}
 	}
@@ -1602,34 +1638,22 @@ function os_product_analog_ids( $product ) {
 		return array();
 	}
 
-	$cat_ids     = wp_get_post_terms( $product->get_id(), 'product_cat', array( 'fields' => 'ids' ) );
-	$cat_ids     = is_wp_error( $cat_ids ) ? array() : array_values( array_filter( array_map( 'intval', (array) $cat_ids ) ) );
 	$brand_key   = os_product_brand_key( $product );
 	$exclude_ids = array( $product->get_id() );
 	if ( $product->is_type( 'grouped' ) ) {
 		$exclude_ids = array_merge( $exclude_ids, array_map( 'intval', $product->get_children() ) );
 	}
-	$query_args = array(
-		'post_type'      => 'product',
-		'post_status'    => 'publish',
-		'posts_per_page' => -1,
-		'post__not_in'   => $exclude_ids,
-		'fields'         => 'ids',
+
+	$query = new WP_Query(
+		array(
+			'post_type'      => 'product',
+			'post_status'    => 'publish',
+			'posts_per_page' => -1,
+			'post__not_in'   => $exclude_ids,
+			'fields'         => 'ids',
+		)
 	);
-
-	if ( $cat_ids ) {
-		$query_args['tax_query'] = array(
-			array(
-				'taxonomy'         => 'product_cat',
-				'field'            => 'term_id',
-				'terms'            => $cat_ids,
-				'include_children' => false,
-			),
-		);
-	}
-
-	$query = new WP_Query( $query_args );
-	$ids   = array();
+	$ids = array();
 	foreach ( $query->posts as $analog_id ) {
 		$analog = wc_get_product( $analog_id );
 		if ( ! $analog instanceof WC_Product || ! $analog->is_visible() ) {
@@ -1642,40 +1666,10 @@ function os_product_analog_ids( $product ) {
 		if ( ! os_product_analog_matches( $product, $analog ) ) {
 			continue;
 		}
-		if ( ! os_product_analogs_share_vehicle( $product, $analog ) ) {
+		if ( ! os_product_analog_fitment_matches( $product, $analog ) ) {
 			continue;
 		}
 		$ids[] = (int) $analog_id;
-	}
-
-	if ( empty( $ids ) ) {
-		$meta_ids = $product->get_meta( '_os_analogs' );
-		if ( is_string( $meta_ids ) && '' !== $meta_ids ) {
-			$decoded  = json_decode( $meta_ids, true );
-			$meta_ids = is_array( $decoded ) ? $decoded : preg_split( '/\s*,\s*/', $meta_ids );
-		}
-		if ( is_array( $meta_ids ) ) {
-			foreach ( array_map( 'intval', $meta_ids ) as $analog_id ) {
-				if ( $analog_id <= 0 || in_array( $analog_id, $exclude_ids, true ) ) {
-					continue;
-				}
-				$analog = wc_get_product( $analog_id );
-				if ( ! $analog instanceof WC_Product || ! $analog->is_visible() ) {
-					continue;
-				}
-				$analog_brand = os_product_brand_key( $analog );
-				if ( $brand_key && $analog_brand && $analog_brand === $brand_key ) {
-					continue;
-				}
-				if ( ! os_product_analog_matches( $product, $analog ) ) {
-					continue;
-				}
-				if ( ! os_product_analogs_share_vehicle( $product, $analog ) ) {
-					continue;
-				}
-				$ids[] = $analog_id;
-			}
-		}
 	}
 
 	return array_values( array_unique( $ids ) );
