@@ -31,6 +31,7 @@ $vehicle    = os_picker_current_vehicle();
 			</div>
 		</div>
 	</section>
+	<?php get_template_part( 'template-parts/category', 'nav' ); ?>
 	<div class="parts-shell">
 		<aside class="parts-side">
 			<div class="cat-rail" aria-label="<?php esc_attr_e( 'Узлы каталога', 'os' ); ?>">

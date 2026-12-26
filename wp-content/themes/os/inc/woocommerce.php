@@ -222,6 +222,46 @@ function os_product_cat_children( $parent_id, $args = array() ) {
 }
 
 /**
+ * Текущая рубрика каталога на архиве product_cat.
+ *
+ * @return WP_Term|null
+ */
+function os_current_product_cat() {
+	if ( ! function_exists( 'is_product_taxonomy' ) || ! is_product_taxonomy() ) {
+		return null;
+	}
+
+	$term = get_queried_object();
+	if ( ! $term instanceof WP_Term || 'product_cat' !== $term->taxonomy ) {
+		return null;
+	}
+
+	return $term;
+}
+
+/**
+ * Соседние и дочерние рубрики для навигации внутри текущей категории.
+ *
+ * @param WP_Term $term Текущая рубрика.
+ * @return array{siblings: array<int, WP_Term>, children: array<int, WP_Term>}
+ */
+function os_product_cat_nav( $term ) {
+	$visibility = array(
+		'include_hidden_in_grid' => true,
+	);
+
+	$siblings = array();
+	if ( (int) $term->parent > 0 ) {
+		$siblings = os_product_cat_children( (int) $term->parent, $visibility );
+	}
+
+	return array(
+		'siblings' => $siblings,
+		'children' => os_product_cat_children( (int) $term->term_id, $visibility ),
+	);
+}
+
+/**
  * Подпись числа товаров в рубрике.
  *
  * @param int $count Количество товаров.
@@ -243,6 +283,67 @@ function os_product_cat_count_label( $count ) {
 	}
 
 	return sprintf( __( '%d товаров', 'os' ), $count );
+}
+
+/**
+ * Миниатюра рубрики для чипа навигации.
+ *
+ * Берёт только thumbnail_id термина. Если картинки нет, возвращает пустую строку.
+ *
+ * @param WP_Term $term Рубрика.
+ * @return string
+ */
+function os_product_cat_nav_thumb_url( $term ) {
+	if ( ! $term instanceof WP_Term ) {
+		return '';
+	}
+
+	$thumbnail_id = (int) get_term_meta( $term->term_id, 'thumbnail_id', true );
+	if ( ! $thumbnail_id ) {
+		return '';
+	}
+
+	$url = wp_get_attachment_image_url( $thumbnail_id, 'thumbnail' );
+	return $url ? $url : '';
+}
+
+/**
+ * Чип рубрики: фото или плейсхолдер и название.
+ *
+ * @param WP_Term $item       Рубрика чипа.
+ * @param int     $current_id ID текущей рубрики.
+ * @param bool    $show_count Показывать число товаров.
+ */
+function os_product_cat_nav_chip( $item, $current_id, $show_count = false ) {
+	$link = get_term_link( $item );
+	if ( is_wp_error( $link ) ) {
+		return;
+	}
+
+	$is_current = (int) $item->term_id === (int) $current_id;
+	$thumb_url  = os_product_cat_nav_thumb_url( $item );
+	$letter     = function_exists( 'mb_substr' ) ? mb_substr( $item->name, 0, 1 ) : substr( $item->name, 0, 1 );
+	?>
+	<a
+		href="<?php echo esc_url( $link ); ?>"
+		class="cat-nav__chip<?php echo $is_current ? ' is-active' : ''; ?>"
+		<?php echo $is_current ? ' aria-current="page"' : ''; ?>
+	>
+		<span class="cat-nav__media">
+			<?php if ( $thumb_url ) : ?>
+				<img src="<?php echo esc_url( $thumb_url ); ?>" alt="" width="44" height="44">
+			<?php else : ?>
+				<span class="cat-nav__placeholder" aria-hidden="true"><?php echo esc_html( $letter ); ?></span>
+			<?php endif; ?>
+		</span>
+		<span class="cat-nav__text">
+			<span class="cat-nav__name"><?php echo esc_html( $item->name ); ?></span>
+			<?php if ( $show_count ) : ?>
+				<small><?php echo esc_html( os_product_cat_count_label( (int) $item->count ) ); ?></small>
+			<?php endif; ?>
+		</span>
+	</a>
+	<?php
 }
 
 /**
@@ -1133,7 +1234,6 @@ function os_search_clear_button() {
 	</a>
 	<?php
 }
-
 
 /**
  * Страница /catalog/ занимает ярлык, поэтому архивы рубрик
