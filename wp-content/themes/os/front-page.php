@@ -15,7 +15,6 @@ $categories = os_product_categories(
 );
 $fleets     = os_mock_fleets();
 $garage     = os_mock_garage();
-$makes      = os_mock_vehicle_tree();
 $catalog    = os_shop_url();
 $featured   = new WP_Query(
 	array(
@@ -40,20 +39,7 @@ $featured   = new WP_Query(
 					<button type="button" data-finder-tab="sku"><?php esc_html_e( 'По артикулу', 'os' ); ?></button>
 					<button type="button" data-finder-tab="vin"><?php esc_html_e( 'По VIN', 'os' ); ?></button>
 				</div>
-				<form data-finder-car action="<?php echo esc_url( $catalog ); ?>" method="get">
-					<label class="field"><?php esc_html_e( 'Марка', 'os' ); ?>
-						<select name="make" data-make>
-							<option value=""><?php esc_html_e( 'Марка', 'os' ); ?></option>
-							<?php foreach ( $makes as $make_id => $make ) : ?>
-								<option value="<?php echo esc_attr( $make_id ); ?>"><?php echo esc_html( $make['name'] ); ?></option>
-							<?php endforeach; ?>
-						</select>
-					</label>
-					<label class="field"><?php esc_html_e( 'Модель', 'os' ); ?><select name="model" data-model><option value=""><?php esc_html_e( 'Модель', 'os' ); ?></option></select></label>
-					<label class="field"><?php esc_html_e( 'Год', 'os' ); ?><select name="year" data-year><option value=""><?php esc_html_e( 'Год', 'os' ); ?></option></select></label>
-					<label class="field"><?php esc_html_e( 'Двигатель', 'os' ); ?><select name="engine" data-engine><option value=""><?php esc_html_e( 'Двигатель', 'os' ); ?></option></select></label>
-					<button class="btn" type="submit"><?php esc_html_e( 'Подобрать', 'os' ); ?></button>
-				</form>
+				<?php get_template_part( 'template-parts/vehicle', 'finder', array( 'action' => $catalog ) ); ?>
 				<form data-finder-sku action="<?php echo esc_url( home_url( '/' ) ); ?>" method="get" hidden>
 					<input type="hidden" name="post_type" value="product">
 					<label class="field"><?php esc_html_e( 'Артикул или OEM', 'os' ); ?><input type="search" name="s" placeholder="OS-1001 или 04152-YZZA6"></label>

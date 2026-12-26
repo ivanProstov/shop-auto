@@ -2,7 +2,7 @@
 /**
  * Template Name: Подбор по авто
  *
- * Страница подбора запчастей по марке, модели, году и двигателю.
+ * Страница подбора запчастей по справочнику автомобилей и применяемости.
  *
  * @package Os
  */
@@ -15,53 +15,33 @@ if ( have_posts() ) {
 	the_post();
 }
 
-$makes   = os_mock_vehicle_tree();
-$shop    = os_shop_url();
-$make    = isset( $_GET['make'] ) ? sanitize_text_field( wp_unslash( $_GET['make'] ) ) : '';
-$model   = isset( $_GET['model'] ) ? sanitize_text_field( wp_unslash( $_GET['model'] ) ) : '';
-$year    = isset( $_GET['year'] ) ? sanitize_text_field( wp_unslash( $_GET['year'] ) ) : '';
-$engine  = isset( $_GET['engine'] ) ? sanitize_text_field( wp_unslash( $_GET['engine'] ) ) : '';
-$picked  = $make && isset( $makes[ $make ] );
+$vehicle = os_picker_current_vehicle();
 ?>
 <main id="main" class="wrap">
 	<?php os_breadcrumbs(); ?>
 	<section class="page-hero">
 		<p class="eyebrow"><?php esc_html_e( 'Подбор', 'os' ); ?></p>
 		<h1><?php the_title(); ?></h1>
-		<p><?php esc_html_e( 'Выберите марку, модель, год и двигатель. После этого можно открыть каталог.', 'os' ); ?></p>
+		<p><?php esc_html_e( 'Выберите марку, модель, поколение и год. Двигатель, объём и коробку можно уточнить по применяемости товаров.', 'os' ); ?></p>
 	</section>
 	<div class="finder" data-finder>
-		<form data-finder-car action="<?php echo esc_url( get_permalink() ); ?>" method="get">
-			<label class="field"><?php esc_html_e( 'Марка', 'os' ); ?>
-				<select name="make" data-make>
-					<option value=""><?php esc_html_e( 'Марка', 'os' ); ?></option>
-					<?php foreach ( $makes as $make_id => $make_item ) : ?>
-						<option value="<?php echo esc_attr( $make_id ); ?>" <?php selected( $make, $make_id ); ?>><?php echo esc_html( $make_item['name'] ); ?></option>
-					<?php endforeach; ?>
-				</select>
-			</label>
-			<label class="field"><?php esc_html_e( 'Модель', 'os' ); ?><select name="model" data-model><option value=""><?php echo $model ? esc_html( $model ) : esc_html__( 'Модель', 'os' ); ?></option></select></label>
-			<label class="field"><?php esc_html_e( 'Год', 'os' ); ?><select name="year" data-year><option value=""><?php echo $year ? esc_html( $year ) : esc_html__( 'Год', 'os' ); ?></option></select></label>
-			<label class="field"><?php esc_html_e( 'Двигатель', 'os' ); ?><select name="engine" data-engine><option value=""><?php echo $engine ? esc_html( $engine ) : esc_html__( 'Двигатель', 'os' ); ?></option></select></label>
-			<button class="btn" type="submit"><?php esc_html_e( 'Подобрать', 'os' ); ?></button>
-		</form>
+		<?php get_template_part( 'template-parts/vehicle', 'finder', array( 'action' => os_shop_url() ) ); ?>
 	</div>
-	<?php if ( $picked ) : ?>
-		<p>
-			<?php
-			echo esc_html(
-				sprintf(
-					/* translators: 1: make, 2: model, 3: year, 4: engine */
-					__( 'Выбрано: %1$s %2$s %3$s %4$s', 'os' ),
-					$makes[ $make ]['name'],
-					$model,
-					$year,
-					$engine
-				)
-			);
-			?>
-		</p>
-		<p><a class="btn" href="<?php echo esc_url( $shop ); ?>"><?php esc_html_e( 'Открыть каталог', 'os' ); ?></a></p>
+	<?php if ( $vehicle ) : ?>
+		<p><?php echo esc_html( sprintf( /* translators: %s vehicle label */ __( 'Сейчас выбрано: %s', 'os' ), os_vehicle_label( $vehicle ) ) ); ?></p>
+		<p><a class="btn" href="<?php echo esc_url( add_query_arg( array_filter( array(
+			'fit'          => '1',
+			'make'         => $vehicle['make'],
+			'model'        => $vehicle['model'],
+			'make_name'    => isset( $vehicle['make_name'] ) ? $vehicle['make_name'] : '',
+			'model_name'   => isset( $vehicle['model_name'] ) ? $vehicle['model_name'] : '',
+			'generation'   => isset( $vehicle['generation'] ) ? $vehicle['generation'] : '',
+			'vehicle_id'   => isset( $vehicle['vehicle_id'] ) ? $vehicle['vehicle_id'] : '',
+			'vehicle_year' => isset( $vehicle['year'] ) ? $vehicle['year'] : '',
+			'engine'       => isset( $vehicle['engine'] ) ? $vehicle['engine'] : '',
+			'volume'       => isset( $vehicle['volume'] ) ? $vehicle['volume'] : '',
+			'transmission' => isset( $vehicle['transmission'] ) ? $vehicle['transmission'] : '',
+		) ), os_shop_url() ) ); ?>"><?php esc_html_e( 'Открыть каталог', 'os' ); ?></a></p>
 	<?php endif; ?>
 </main>
 <?php

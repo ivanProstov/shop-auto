@@ -13,6 +13,7 @@ $categories = os_mock_categories();
 $title      = function_exists( 'woocommerce_page_title' ) ? woocommerce_page_title( false ) : __( 'Каталог', 'os' );
 $count      = (int) $wp_query->found_posts;
 $shop_url   = os_shop_url();
+$vehicle    = os_picker_current_vehicle();
 ?>
 <main id="main" class="wrap parts-page">
 	<?php os_breadcrumbs(); ?>
@@ -23,8 +24,8 @@ $shop_url   = os_shop_url();
 			<p><?php echo esc_html( sprintf( /* translators: %d product count */ __( '%d позиций на складе', 'os' ), $count ) ); ?></p>
 		</div>
 		<div class="stock-car">
-			<p><?php esc_html_e( 'Автомобиль не выбран', 'os' ); ?></p>
-			<a class="btn btn--small" href="<?php echo esc_url( os_page_url( 'podbor-po-avto' ) ); ?>"><?php esc_html_e( 'Выбрать авто', 'os' ); ?></a>
+			<p><?php echo esc_html( $vehicle ? os_vehicle_label( $vehicle ) : __( 'Автомобиль не выбран', 'os' ) ); ?></p>
+			<a class="btn btn--small" href="<?php echo esc_url( os_page_url( 'podbor-po-avto' ) ); ?>"><?php echo esc_html( $vehicle ? __( 'Сменить авто', 'os' ) : __( 'Выбрать авто', 'os' ) ); ?></a>
 		</div>
 	</section>
 	<div class="parts-shell">
@@ -76,6 +77,11 @@ $shop_url   = os_shop_url();
 					}
 					?>
 				</div>
+				<?php
+				if ( function_exists( 'woocommerce_pagination' ) ) {
+					woocommerce_pagination();
+				}
+				?>
 			<?php else : ?>
 				<p><?php esc_html_e( 'Товары не найдены', 'os' ); ?></p>
 			<?php endif; ?>

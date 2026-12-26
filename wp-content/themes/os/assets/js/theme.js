@@ -37,9 +37,14 @@
     }
     var make = makes[vehicle.make];
     var model = make && make.models ? make.models[vehicle.model] : null;
-    var label = (make && make.name ? make.name : vehicle.make) + " " + (model && model.name ? model.name : vehicle.model);
+    var label = (vehicle.make_name || (make && make.name) || vehicle.make) + " " + (vehicle.model_name || (model && model.name) || vehicle.model);
+    if (vehicle.generation) label += " " + vehicle.generation;
     if (vehicle.year) label += ", " + vehicle.year;
-    if (vehicle.engine) label += " · " + vehicle.engine;
+    var engineBits = [];
+    if (vehicle.engine) engineBits.push(vehicle.engine);
+    if (vehicle.volume) engineBits.push(vehicle.volume);
+    if (engineBits.length) label += " · " + engineBits.join(" ");
+    if (vehicle.transmission) label += " · " + vehicle.transmission;
     return label;
   }
 
@@ -53,24 +58,37 @@
     if (!box) return;
     var vehicle = readVehicle();
     var title = box.querySelector("[data-product-fit-title]");
+    var status = box.querySelector("[data-product-fit-status]");
     var text = box.querySelector("[data-product-fit-text]");
     var action = box.querySelector("[data-product-fit-action]");
     box.classList.remove("is-ok", "is-miss");
     if (!vehicle || !vehicle.make || !vehicle.model) {
       if (title) title.textContent = (window.osTheme && osTheme.fitEmptyTitle) || "Автомобиль не выбран";
+      if (status) {
+        status.textContent = "";
+        status.hidden = true;
+      }
       if (text) text.textContent = (window.osTheme && osTheme.fitEmptyText) || "Выберите машину, чтобы сразу увидеть, встанет ли деталь.";
       if (action) action.textContent = (window.osTheme && osTheme.fitEmptyAction) || "Выбрать авто";
       return;
     }
     var keys = (box.getAttribute("data-fitment") || "").split(",").filter(Boolean);
-    var fits = keys.indexOf(vehicle.make + ":" + vehicle.model) !== -1;
+    var makeKey = vehicle.make_slug || vehicle.make;
+    var modelKey = vehicle.model_slug || vehicle.model;
+    var fits = keys.indexOf(makeKey + ":" + modelKey) !== -1;
     box.classList.toggle("is-ok", fits);
     box.classList.toggle("is-miss", !fits);
     if (title) title.textContent = vehicleLabel(vehicle);
+    if (status) {
+      status.hidden = false;
+      status.textContent = fits
+        ? ((window.osTheme && osTheme.fitOkStatus) || "Подходит")
+        : ((window.osTheme && osTheme.fitMissStatus) || "Не подходит");
+    }
     if (text) {
       text.textContent = fits
-        ? ((window.osTheme && osTheme.fitOkText) || "Деталь указана в применяемости этой машины.")
-        : ((window.osTheme && osTheme.fitMissText) || "Эта позиция не привязана к выбранной машине. Проверьте OEM или выберите аналог.");
+        ? ((window.osTheme && osTheme.fitOkText) || "Выбранная машина есть в применяемости этой детали.")
+        : ((window.osTheme && osTheme.fitMissText) || "Выбранной машины нет в применяемости этой детали.");
     }
     if (action) action.textContent = (window.osTheme && osTheme.fitChange) || "Сменить авто";
   }
@@ -277,54 +295,136 @@
     if (!select) return;
     var html = '<option value="">' + placeholder + "</option>";
     items.forEach(function (item) {
-      html += '<option value="' + item.id + '">' + item.name + "</option>";
+      html += '<option value="' + String(item.id).replace(/"/g, "&quot;") + '">' + String(item.name).replace(/</g, "&lt;") + "</option>";
     });
     select.innerHTML = html;
+    select.disabled = !items.length;
+  }
+
+  function pickerRequest(payload) {
+    if (!window.osTheme || !osTheme.ajaxUrl) return Promise.resolve(null);
+    var body = new URLSearchParams();
+    body.set("action", "os_picker_options");
+    body.set("nonce", osTheme.pickerNonce || "");
+    Object.keys(payload).forEach(function (key) {
+      body.set(key, payload[key] == null ? "" : String(payload[key]));
+    });
+    return fetch(osTheme.ajaxUrl, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8" },
+      body: body.toString()
+    }).then(function (response) { return response.json(); });
   }
 
   function bindVehicleForm(root) {
     if (!root) return;
     var makeNode = root.querySelector("[data-make]");
     var modelNode = root.querySelector("[data-model]");
+    var generationNode = root.querySelector("[data-generation]");
     var yearNode = root.querySelector("[data-year]");
     var engineNode = root.querySelector("[data-engine]");
-    if (!makeNode || !modelNode || !yearNode || !engineNode) return;
+    var volumeNode = root.querySelector("[data-volume]");
+    var transmissionNode = root.querySelector("[data-transmission]");
+    var vehicleIdNode = root.querySelector("[data-vehicle-id]");
+    if (!makeNode || !modelNode || !generationNode || !yearNode) return;
 
-    var makeItems = Object.keys(makes).map(function (id) {
-      return { id: id, name: makes[id].name };
-    });
-    fillSelect(makeNode, makeItems, "Марка");
-    fillSelect(modelNode, [], "Модель");
-    fillSelect(yearNode, [], "Год");
-    fillSelect(engineNode, [], "Двигатель");
+    var generations = [];
+
+    function resetFrom(level) {
+      if (level <= 1) fillSelect(modelNode, [], "Модель");
+      if (level <= 2) {
+        generations = [];
+        fillSelect(generationNode, [], "Поколение");
+        if (vehicleIdNode) vehicleIdNode.value = "";
+      }
+      if (level <= 3) fillSelect(yearNode, [], "Год");
+      if (level <= 4) {
+        fillSelect(engineNode, [], "Все двигатели");
+        fillSelect(volumeNode, [], "Все объёмы");
+        fillSelect(transmissionNode, [], "Все коробки");
+        if (engineNode) engineNode.disabled = true;
+        if (volumeNode) volumeNode.disabled = true;
+        if (transmissionNode) transmissionNode.disabled = true;
+      }
+    }
+
+    function selectedGeneration() {
+      return generations.filter(function (item) {
+        return item.generation === generationNode.value;
+      })[0] || null;
+    }
+
+    function loadParams() {
+      if (!makeNode.value || !modelNode.value || !generationNode.value || !yearNode.value) {
+        resetFrom(4);
+        return Promise.resolve();
+      }
+      return pickerRequest({
+        type: "params",
+        brand: makeNode.value,
+        model: modelNode.value,
+        generation: generationNode.value,
+        vehicle_id: vehicleIdNode ? vehicleIdNode.value : "",
+        year: yearNode.value
+      }).then(function (payload) {
+        var data = payload && payload.success ? payload.data : {};
+        fillSelect(engineNode, (data.engines || []).map(function (item) { return { id: item, name: item }; }), "Все двигатели");
+        fillSelect(volumeNode, (data.volumes || []).map(function (item) { return { id: item, name: item }; }), "Все объёмы");
+        fillSelect(transmissionNode, (data.transmissions || []).map(function (item) { return { id: item, name: item }; }), "Все коробки");
+        if (engineNode) engineNode.disabled = false;
+        if (volumeNode) volumeNode.disabled = false;
+        if (transmissionNode) transmissionNode.disabled = false;
+      });
+    }
 
     makeNode.addEventListener("change", function () {
-      var make = makes[makeNode.value];
-      var models = make
-        ? Object.keys(make.models).map(function (id) {
-            return { id: id, name: make.models[id].name };
-          })
-        : [];
-      fillSelect(modelNode, models, "Модель");
-      fillSelect(yearNode, [], "Год");
-      fillSelect(engineNode, [], "Двигатель");
+      resetFrom(1);
+      if (!makeNode.value) return;
+      pickerRequest({ type: "models", brand: makeNode.value }).then(function (payload) {
+        var models = payload && payload.success ? payload.data : [];
+        fillSelect(modelNode, models.map(function (item) {
+          return { id: item.name || item, name: item.name || item };
+        }), "Модель");
+        Array.prototype.forEach.call(modelNode.options, function (option, index) {
+          if (!option.value) return;
+          var item = models[index - 1];
+          option.setAttribute("data-slug", item && item.slug ? item.slug : option.value);
+        });
+      });
     });
 
     modelNode.addEventListener("change", function () {
-      var make = makes[makeNode.value];
-      var model = make && make.models[modelNode.value];
-      var years = model
-        ? model.years.map(function (year) {
-            return { id: String(year), name: String(year) };
-          })
-        : [];
-      var engines = model
-        ? model.engines.map(function (engine) {
-            return { id: engine, name: engine };
-          })
-        : [];
-      fillSelect(yearNode, years, "Год");
-      fillSelect(engineNode, engines, "Двигатель");
+      resetFrom(2);
+      if (!makeNode.value || !modelNode.value) return;
+      pickerRequest({ type: "generations", brand: makeNode.value, model: modelNode.value }).then(function (payload) {
+        generations = payload && payload.success ? payload.data : [];
+        fillSelect(generationNode, generations.map(function (item) {
+          return { id: item.generation, name: item.generation };
+        }), "Поколение");
+      });
+    });
+
+    generationNode.addEventListener("change", function () {
+      resetFrom(3);
+      var current = selectedGeneration();
+      if (vehicleIdNode) vehicleIdNode.value = current ? String(current.id) : "";
+      if (!current) return;
+      pickerRequest({
+        type: "years",
+        brand: makeNode.value,
+        model: modelNode.value,
+        generation: generationNode.value,
+        vehicle_id: current.id
+      }).then(function (payload) {
+        var years = payload && payload.success ? payload.data : [];
+        fillSelect(yearNode, years.map(function (item) { return { id: item, name: item }; }), "Год");
+      });
+    });
+
+    yearNode.addEventListener("change", function () {
+      resetFrom(4);
+      loadParams();
     });
   }
 
@@ -817,11 +917,17 @@
     });
   }
 
-  document.querySelectorAll("[data-add-cart]").forEach(function (button) {
-    button.addEventListener("click", function () {
-      addProductToCart(button.getAttribute("data-add-cart"), 1, button, null).catch(function () {});
+  function bindAddCartButtons(scope) {
+    (scope || document).querySelectorAll("[data-add-cart]").forEach(function (button) {
+      if (button.getAttribute("data-cart-bound") === "1") return;
+      button.setAttribute("data-cart-bound", "1");
+      button.addEventListener("click", function () {
+        addProductToCart(button.getAttribute("data-add-cart"), 1, button, null).catch(function () {});
+      });
     });
-  });
+  }
+
+  bindAddCartButtons(document);
 
   var groupedAdd = document.querySelector("[data-grouped-add]");
   if (groupedAdd) {
@@ -895,6 +1001,177 @@
     });
   }
 
+  document.querySelectorAll("[data-fitment-block]").forEach(function (block) {
+    var body = block.querySelector("[data-product-cars]");
+    var button = block.querySelector("[data-fitment-toggle]");
+    var status = block.querySelector("[data-fitment-status]");
+    var makeSelect = block.querySelector("[data-fitment-make]");
+    var modelSelect = block.querySelector("[data-fitment-model]");
+    var previewLimit = 8;
+    var ajaxLimit = 50;
+    var models = {};
+    try {
+      models = JSON.parse(block.getAttribute("data-fitment-models") || "{}") || {};
+    } catch (error) {
+      models = {};
+    }
+    if (!body) return;
+
+    function currentMake() {
+      return makeSelect ? makeSelect.value : "";
+    }
+
+    function currentModel() {
+      return modelSelect ? modelSelect.value : "";
+    }
+
+    function shownCount() {
+      return body.querySelectorAll("tr").length;
+    }
+
+    function paintStatus(shown, total) {
+      block.setAttribute("data-fitment-shown", String(shown));
+      block.setAttribute("data-fitment-total", String(total));
+      if (status) status.textContent = "Показано " + shown + " из " + total;
+      if (!button) return;
+      if (shown >= total) {
+        button.hidden = shown <= previewLimit;
+        button.textContent = "Свернуть";
+        button.setAttribute("aria-expanded", "true");
+        return;
+      }
+      button.hidden = false;
+      button.setAttribute("aria-expanded", shown > previewLimit ? "true" : "false");
+      var remain = total - shown;
+      button.textContent = shown <= previewLimit && remain <= ajaxLimit
+        ? "Показать все (" + total + ")"
+        : "Показать ещё";
+    }
+
+    function fillModels(make) {
+      if (!modelSelect) return;
+      var options = make && models[make] ? models[make] : {};
+      modelSelect.innerHTML = "";
+      var empty = document.createElement("option");
+      empty.value = "";
+      empty.textContent = "Все модели";
+      modelSelect.appendChild(empty);
+      Object.keys(options).forEach(function (slug) {
+        var option = document.createElement("option");
+        option.value = slug;
+        option.textContent = options[slug];
+        modelSelect.appendChild(option);
+      });
+      modelSelect.disabled = !make;
+      modelSelect.value = "";
+    }
+
+    function requestFitment(offset, limit, replace) {
+      if (!window.osTheme || !osTheme.ajaxUrl) return Promise.reject(new Error("fitment"));
+      var payload = new URLSearchParams();
+      payload.set("action", "os_product_fitment");
+      payload.set("nonce", osTheme.fitmentNonce || "");
+      payload.set("product_id", block.getAttribute("data-product-id") || "");
+      payload.set("offset", String(offset));
+      payload.set("limit", String(limit));
+      payload.set("make", currentMake());
+      payload.set("model", currentModel());
+      if (button) button.disabled = true;
+      return fetch(osTheme.ajaxUrl, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8" },
+        body: payload.toString()
+      })
+        .then(function (response) { return response.json(); })
+        .then(function (data) {
+          if (!data || !data.success || !data.data) throw new Error("fitment");
+          if (replace) body.innerHTML = data.data.html || "";
+          else body.insertAdjacentHTML("beforeend", data.data.html || "");
+          paintStatus(Number(data.data.shown) || shownCount(), Number(data.data.total) || 0);
+        })
+        .finally(function () {
+          if (button) button.disabled = false;
+        });
+    }
+
+    if (makeSelect) {
+      makeSelect.addEventListener("change", function () {
+        fillModels(currentMake());
+        requestFitment(0, previewLimit, true);
+      });
+    }
+    if (modelSelect) {
+      modelSelect.addEventListener("change", function () {
+        requestFitment(0, previewLimit, true);
+      });
+    }
+    if (button) {
+      button.addEventListener("click", function () {
+        var total = Number(block.getAttribute("data-fitment-total") || "0");
+        var shown = shownCount();
+        if (shown >= total && shown > previewLimit) {
+          requestFitment(0, previewLimit, true);
+          return;
+        }
+        var remain = Math.max(0, total - shown);
+        var limit = shown <= previewLimit && remain <= ajaxLimit ? remain : Math.min(ajaxLimit, remain);
+        requestFitment(shown, limit, false);
+      });
+    }
+  });
+
+  document.querySelectorAll("[data-related-section]").forEach(function (block) {
+    var grid = block.querySelector("[data-related-grid]");
+    var button = block.querySelector("[data-analog-toggle]");
+    var status = block.querySelector("[data-analog-status]");
+    var ajaxLimit = 24;
+    if (!grid || !button) return;
+
+    function shownCount() {
+      return grid.querySelectorAll("[data-analog]").length;
+    }
+
+    function paintStatus(shown, total) {
+      block.setAttribute("data-analog-shown", String(shown));
+      block.setAttribute("data-analog-total", String(total));
+      if (status) status.textContent = "Показано " + shown + " из " + total;
+      button.hidden = shown >= total;
+    }
+
+    button.addEventListener("click", function () {
+      if (!window.osTheme || !osTheme.ajaxUrl) return;
+      var shown = shownCount();
+      var total = Number(block.getAttribute("data-analog-total") || "0");
+      var limit = Math.min(ajaxLimit, Math.max(0, total - shown));
+      if (!limit) return;
+      var payload = new URLSearchParams();
+      payload.set("action", "os_product_analogs");
+      payload.set("nonce", osTheme.analogNonce || "");
+      payload.set("product_id", block.getAttribute("data-product-id") || "");
+      payload.set("offset", String(shown));
+      payload.set("limit", String(limit));
+      button.disabled = true;
+      fetch(osTheme.ajaxUrl, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8" },
+        body: payload.toString()
+      })
+        .then(function (response) { return response.json(); })
+        .then(function (data) {
+          if (!data || !data.success || !data.data) throw new Error("analogs");
+          grid.insertAdjacentHTML("beforeend", data.data.html || "");
+          bindAddCartButtons(grid);
+          paintAnalogs("");
+          paintStatus(Number(data.data.shown) || shownCount(), Number(data.data.total) || total);
+        })
+        .finally(function () {
+          button.disabled = false;
+        });
+    });
+  });
+
   var bootVehicle = readVehicle();
   if (bootVehicle && bootVehicle.make && bootVehicle.model) writeVehicle(bootVehicle);
   paintCurrentCar();
@@ -905,20 +1182,37 @@
     form.addEventListener("submit", function () {
       var makeNode = form.querySelector("[data-make]");
       var modelNode = form.querySelector("[data-model]");
+      var generationNode = form.querySelector("[data-generation]");
       var yearNode = form.querySelector("[data-year]");
       var engineNode = form.querySelector("[data-engine]");
+      var volumeNode = form.querySelector("[data-volume]");
+      var transmissionNode = form.querySelector("[data-transmission]");
+      var vehicleIdNode = form.querySelector("[data-vehicle-id]");
       if (!makeNode || !modelNode || !makeNode.value || !modelNode.value) return;
+      var makeOption = makeNode.options[makeNode.selectedIndex];
+      var modelOption = modelNode.options[modelNode.selectedIndex];
       writeVehicle({
-        make: makeNode.value,
-        model: modelNode.value,
+        make: (makeOption && makeOption.getAttribute("data-slug")) || makeNode.value,
+        model: (modelOption && modelOption.getAttribute("data-slug")) || modelNode.value,
+        make_slug: (makeOption && makeOption.getAttribute("data-slug")) || makeNode.value,
+        model_slug: (modelOption && modelOption.getAttribute("data-slug")) || modelNode.value,
+        make_name: makeNode.value,
+        model_name: modelNode.value,
+        generation: generationNode ? generationNode.value : "",
+        vehicle_id: vehicleIdNode ? vehicleIdNode.value : "",
         year: yearNode ? yearNode.value : "",
-        engine: engineNode ? engineNode.value : ""
+        engine: engineNode ? engineNode.value : "",
+        volume: volumeNode ? volumeNode.value : "",
+        transmission: transmissionNode ? transmissionNode.value : ""
       });
     });
   });
 
+  document.querySelectorAll("[data-finder]").forEach(function (finderRoot) {
+    bindVehicleForm(finderRoot);
+  });
+
   if (finder) {
-    bindVehicleForm(finder);
 
     finder.querySelectorAll("[data-finder-tab]").forEach(function (button) {
       button.addEventListener("click", function () {

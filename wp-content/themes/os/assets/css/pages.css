@@ -149,6 +149,35 @@
 .filters-toggle { display: inline-flex; }
 
 .parts-list { display: grid; gap: 10px; }
+.woocommerce-pagination { margin-top: 18px; }
+.woocommerce-pagination ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.woocommerce-pagination a,
+.woocommerce-pagination span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 38px;
+  min-height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+  color: inherit;
+  text-decoration: none;
+  font-weight: 700;
+}
+.woocommerce-pagination span.current {
+  background: var(--graphite);
+  color: #fff;
+  border-color: var(--graphite);
+}
 .part-row {
   display: grid;
   grid-template-columns: 92px minmax(0, 1fr);
@@ -460,9 +489,12 @@ body.is-lightbox-open { overflow: hidden; }
   border-left: 4px solid var(--gold);
   transition: border-color var(--dur) var(--ease-out), background-color var(--dur) var(--ease-out);
 }
-.sku-fit.is-ok { border-left-color: var(--ok); }
-.sku-fit.is-miss { border-left-color: var(--danger); }
+.sku-fit.is-ok { border-left-color: var(--ok); background: color-mix(in srgb, var(--ok) 8%, transparent); }
+.sku-fit.is-miss { border-left-color: var(--danger); background: color-mix(in srgb, var(--danger) 8%, transparent); }
 .sku-fit h2 { font-size: 22px; margin: 4px 0; font-family: var(--display); }
+.sku-fit__status { margin: 0 0 4px; font-weight: 700; }
+.sku-fit.is-ok .sku-fit__status { color: var(--ok); }
+.sku-fit.is-miss .sku-fit__status { color: var(--danger); }
 .sku-block h2 { font-family: var(--display); font-size: 28px; margin-bottom: 12px; }
 .sku-block .part-row h2 { font-family: var(--sans); font-size: 16px; margin: 2px 0; }
 .sku-block .part-row { align-items: center; }
@@ -525,7 +557,31 @@ body.is-lightbox-open { overflow: hidden; }
   transform: none;
 }
 .sku-buy__stock.is-wait { color: var(--danger); }
-[data-related-section] { margin-top: 8px; }
+.sku-fitment__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin-bottom: 12px;
+}
+.sku-fitment__filters label {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.sku-fitment__filters select {
+  min-height: 40px;
+  min-width: 180px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: inherit;
+  font: inherit;
+}
+.sku-fitment__status { margin-top: 10px; color: var(--muted); }
+.sku-fitment__toggle { margin-top: 12px; }
+.sku-analogs__status { margin-top: 10px; color: var(--muted); }
+.sku-analogs__toggle { margin-top: 12px; }
 
 .car-grid, .garage-list { display: grid; gap: 14px; }
 .car-card header, .fleet-card header { display: flex; justify-content: space-between; gap: 12px; }

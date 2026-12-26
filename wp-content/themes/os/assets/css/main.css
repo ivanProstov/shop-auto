@@ -1049,6 +1049,7 @@ p { margin: 0; }
 @media (min-width: 768px) {
   .cats, .products, .fleet-grid, .info-grid, .trust, .steps { grid-template-columns: repeat(2, 1fr); }
   .finder form, .finder__grid { grid-template-columns: repeat(4, 1fr) auto; align-items: end; }
+  .finder form[data-finder-car] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .footer__grid { grid-template-columns: 1.4fr 1fr 1fr; }
 }
 @media (min-width: 1024px) {
@@ -1058,6 +1059,8 @@ p { margin: 0; }
   .hero .finder form[data-finder-car],
   .hero .finder__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .hero .finder form[data-finder-car] .btn { grid-column: 1 / -1; }
+  .finder form[data-finder-car] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .finder form[data-finder-car] .btn { grid-column: 1 / -1; }
   .cats, .products { grid-template-columns: repeat(4, 1fr); }
   .fleet-grid, .trust, .steps { grid-template-columns: repeat(3, 1fr); }
   .info-grid { grid-template-columns: repeat(3, 1fr); }

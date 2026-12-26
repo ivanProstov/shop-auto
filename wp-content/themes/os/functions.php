@@ -9,11 +9,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'OS_THEME_VERSION', '0.2.38' );
+define( 'OS_THEME_VERSION', '0.2.67' );
 
-require_once get_template_directory() . '/inc/mock-data.php';
-require_once get_template_directory() . '/inc/template-tags.php';
-require_once get_template_directory() . '/inc/woocommerce.php';
+require_once get_template_directory() . '/inc/os-modules.php';
 
 /**
  * Поддержка темы.
@@ -110,17 +108,23 @@ function os_enqueue_assets() {
 		array(
 			'makes'         => os_mock_vehicle_tree(),
 			'catalogUrl'    => os_catalog_url(),
+			'shopUrl'       => os_shop_url(),
 			'garageUrl'     => os_page_url( 'garage' ),
 			'ajaxUrl'       => admin_url( 'admin-ajax.php' ),
+			'pickerNonce'   => wp_create_nonce( 'os_picker' ),
 			'wcAjaxUrl'     => class_exists( 'WC_AJAX' ) ? WC_AJAX::get_endpoint( 'add_to_cart' ) : home_url( '/?wc-ajax=add_to_cart' ),
 			'wishlistNonce' => wp_create_nonce( 'os_wishlist' ),
+			'fitmentNonce'  => wp_create_nonce( 'os_product_fitment' ),
+			'analogNonce'   => wp_create_nonce( 'os_product_analogs' ),
 			'cartAdded'     => __( 'Товар добавлен в корзину', 'os' ),
 			'cartError'     => __( 'Не удалось добавить товар в корзину', 'os' ),
 			'fitEmptyTitle' => __( 'Автомобиль не выбран', 'os' ),
 			'fitEmptyText'  => __( 'Выберите машину, чтобы сразу увидеть, встанет ли деталь.', 'os' ),
 			'fitEmptyAction' => __( 'Выбрать авто', 'os' ),
-			'fitOkText'     => __( 'Деталь указана в применяемости этой машины.', 'os' ),
-			'fitMissText'   => __( 'Эта позиция не привязана к выбранной машине. Проверьте OEM или выберите аналог.', 'os' ),
+			'fitOkStatus'   => __( 'Подходит', 'os' ),
+			'fitMissStatus' => __( 'Не подходит', 'os' ),
+			'fitOkText'     => __( 'Выбранная машина есть в применяемости этой детали.', 'os' ),
+			'fitMissText'   => __( 'Выбранной машины нет в применяемости этой детали.', 'os' ),
 			'fitChange'     => __( 'Сменить авто', 'os' ),
 		)
 	);

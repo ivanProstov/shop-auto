@@ -1299,177 +1299,6 @@ function os_product_deepest_cat_id( $product_id ) {
 	return $best_id;
 }
 
-/**
- * Применяемость товара: список марка/модель.
- *
- * @param WC_Product $product Товар.
- * @return array<int, array{make: string, model: string, make_name: string, model_name: string, key: string}>
- */
-function os_product_fitment( $product ) {
-	if ( ! $product instanceof WC_Product ) {
-		return array();
-	}
-
-	$raw = $product->get_meta( '_os_fitment' );
-	if ( is_string( $raw ) && '' !== $raw ) {
-		$decoded = json_decode( $raw, true );
-		$raw     = is_array( $decoded ) ? $decoded : array();
-	}
-	if ( ! is_array( $raw ) ) {
-		return array();
-	}
-
-	$tree = os_mock_vehicle_tree();
-	$rows = array();
-	foreach ( $raw as $item ) {
-		$make  = '';
-		$model = '';
-		if ( is_string( $item ) && false !== strpos( $item, ':' ) ) {
-			list( $make, $model ) = array_pad( explode( ':', $item, 2 ), 2, '' );
-		} elseif ( is_array( $item ) ) {
-			$make  = isset( $item['make'] ) ? (string) $item['make'] : '';
-			$model = isset( $item['model'] ) ? (string) $item['model'] : '';
-		}
-		$make  = sanitize_title( $make );
-		$model = sanitize_title( $model );
-		if ( ! $make || ! $model ) {
-			continue;
-		}
-		$rows[] = array(
-			'make'       => $make,
-			'model'      => $model,
-			'make_name'  => isset( $tree[ $make ]['name'] ) ? $tree[ $make ]['name'] : $make,
-			'model_name' => isset( $tree[ $make ]['models'][ $model ]['name'] ) ? $tree[ $make ]['models'][ $model ]['name'] : $model,
-			'key'        => $make . ':' . $model,
-		);
-	}
-
-	return $rows;
-}
-
-/**
- * Ключи применяемости вида make:model.
- *
- * @param WC_Product $product Товар.
- * @return array<int, string>
- */
-function os_product_fitment_keys( $product ) {
-	return array_values(
-		array_unique(
-			array_map(
-				static function ( $row ) {
-					return $row['key'];
-				},
-				os_product_fitment( $product )
-			)
-		)
-	);
-}
-
-/**
- * Текущий автомобиль из cookie витрины.
- *
- * @return array{make: string, model: string, year: string, engine: string}|null
- */
-function os_current_vehicle() {
-	if ( empty( $_COOKIE['os_vehicle'] ) ) {
-		return null;
-	}
-
-	$raw  = wp_unslash( $_COOKIE['os_vehicle'] );
-	$data = json_decode( $raw, true );
-	if ( ! is_array( $data ) ) {
-		$data = json_decode( rawurldecode( $raw ), true );
-	}
-	if ( ! is_array( $data ) ) {
-		return null;
-	}
-
-	$make  = isset( $data['make'] ) ? sanitize_title( (string) $data['make'] ) : '';
-	$model = isset( $data['model'] ) ? sanitize_title( (string) $data['model'] ) : '';
-	if ( ! $make || ! $model ) {
-		return null;
-	}
-
-	return array(
-		'make'   => $make,
-		'model'  => $model,
-		'year'   => isset( $data['year'] ) ? sanitize_text_field( (string) $data['year'] ) : '',
-		'engine' => isset( $data['engine'] ) ? sanitize_text_field( (string) $data['engine'] ) : '',
-	);
-}
-
-/**
- * Подпись выбранного автомобиля.
- *
- * @param array<string, string>|null $vehicle Автомобиль.
- * @return string
- */
-function os_vehicle_label( $vehicle ) {
-	if ( ! is_array( $vehicle ) || empty( $vehicle['make'] ) || empty( $vehicle['model'] ) ) {
-		return __( 'Автомобиль не выбран', 'os' );
-	}
-
-	$tree  = os_mock_vehicle_tree();
-	$make  = isset( $tree[ $vehicle['make'] ]['name'] ) ? $tree[ $vehicle['make'] ]['name'] : $vehicle['make'];
-	$model = isset( $tree[ $vehicle['make'] ]['models'][ $vehicle['model'] ]['name'] ) ? $tree[ $vehicle['make'] ]['models'][ $vehicle['model'] ]['name'] : $vehicle['model'];
-	$label = $make . ' ' . $model;
-	if ( ! empty( $vehicle['year'] ) ) {
-		$label .= ', ' . $vehicle['year'];
-	}
-	if ( ! empty( $vehicle['engine'] ) ) {
-		$label .= ' · ' . $vehicle['engine'];
-	}
-
-	return $label;
-}
-
-/**
- * Подходит ли товар к выбранной машине.
- *
- * @param WC_Product                      $product Товар.
- * @param array<string, string>|null      $vehicle Автомобиль.
- * @return bool
- */
-function os_product_fits_vehicle( $product, $vehicle ) {
-	if ( ! is_array( $vehicle ) || empty( $vehicle['make'] ) || empty( $vehicle['model'] ) ) {
-		return true;
-	}
-
-	return in_array( $vehicle['make'] . ':' . $vehicle['model'], os_product_fitment_keys( $product ), true );
-}
-
-/**
- * Состояние блока проверки применяемости.
- *
- * @param WC_Product $product Товар.
- * @return array{class: string, title: string, text: string, action: string}
- */
-function os_product_fit_state( $product ) {
-	$vehicle = os_current_vehicle();
-	$picker  = os_page_url( 'podbor-po-avto' );
-
-	if ( ! $vehicle ) {
-		return array(
-			'class'  => 'sku-fit',
-			'title'  => __( 'Автомобиль не выбран', 'os' ),
-			'text'   => __( 'Выберите машину, чтобы сразу увидеть, встанет ли деталь.', 'os' ),
-			'action' => __( 'Выбрать авто', 'os' ),
-			'url'    => $picker,
-		);
-	}
-
-	$fits = os_product_fits_vehicle( $product, $vehicle );
-	return array(
-		'class'  => $fits ? 'sku-fit is-ok' : 'sku-fit is-miss',
-		'title'  => os_vehicle_label( $vehicle ),
-		'text'   => $fits
-			? __( 'Деталь указана в применяемости этой машины.', 'os' )
-			: __( 'Эта позиция не привязана к выбранной машине. Проверьте OEM или выберите аналог.', 'os' ),
-		'action' => __( 'Сменить авто', 'os' ),
-		'url'    => $picker,
-	);
-}
 
 /**
  * Нормализованное название товара для разбора типа детали.
@@ -1610,6 +1439,7 @@ function os_product_analog_matches( $product, $analog ) {
 	return true;
 }
 
+
 /**
  * Аналоги товара: та же рубрика и характеристики, другой бренд.
  *
@@ -1617,7 +1447,48 @@ function os_product_analog_matches( $product, $analog ) {
  * @param int        $limit   Сколько позиций вернуть.
  * @return array<int, WC_Product>
  */
-function os_product_analogs( $product, $limit = 24 ) {
+function os_product_analogs( $product, $limit = 0, $offset = 0 ) {
+	$ids = os_product_analog_ids( $product );
+	if ( $limit > 0 ) {
+		$ids = array_slice( $ids, max( 0, (int) $offset ), (int) $limit );
+	}
+
+	$analogs = array();
+	foreach ( $ids as $analog_id ) {
+		$analog = wc_get_product( $analog_id );
+		if ( $analog instanceof WC_Product && $analog->is_visible() && os_product_analog_matches( $product, $analog ) && os_product_analogs_share_vehicle( $product, $analog ) ) {
+			$analogs[] = $analog;
+		}
+	}
+
+	return $analogs;
+}
+
+/**
+ * Сколько аналогов показывать на карточке сразу.
+ *
+ * @return int
+ */
+function os_analog_preview_limit() {
+	return 8;
+}
+
+/**
+ * Потолок одной AJAX-порции аналогов.
+ *
+ * @return int
+ */
+function os_analog_ajax_limit() {
+	return 24;
+}
+
+/**
+ * Id всех подходящих аналогов товара.
+ *
+ * @param WC_Product $product Товар.
+ * @return array<int, int>
+ */
+function os_product_analog_ids( $product ) {
 	if ( ! $product instanceof WC_Product ) {
 		return array();
 	}
@@ -1628,10 +1499,10 @@ function os_product_analogs( $product, $limit = 24 ) {
 	if ( $product->is_type( 'grouped' ) ) {
 		$exclude_ids = array_merge( $exclude_ids, array_map( 'intval', $product->get_children() ) );
 	}
-	$query_args  = array(
+	$query_args = array(
 		'post_type'      => 'product',
 		'post_status'    => 'publish',
-		'posts_per_page' => 100,
+		'posts_per_page' => -1,
 		'post__not_in'   => $exclude_ids,
 		'fields'         => 'ids',
 	);
@@ -1660,10 +1531,10 @@ function os_product_analogs( $product, $limit = 24 ) {
 		if ( ! os_product_analog_matches( $product, $analog ) ) {
 			continue;
 		}
-		$ids[] = (int) $analog_id;
-		if ( count( $ids ) >= $limit ) {
-			break;
+		if ( ! os_product_analogs_share_vehicle( $product, $analog ) ) {
+			continue;
 		}
+		$ids[] = (int) $analog_id;
 	}
 
 	if ( empty( $ids ) ) {
@@ -1688,23 +1559,63 @@ function os_product_analogs( $product, $limit = 24 ) {
 				if ( ! os_product_analog_matches( $product, $analog ) ) {
 					continue;
 				}
-				$ids[] = $analog_id;
-				if ( count( $ids ) >= $limit ) {
-					break;
+				if ( ! os_product_analogs_share_vehicle( $product, $analog ) ) {
+					continue;
 				}
+				$ids[] = $analog_id;
 			}
 		}
 	}
 
-	$analogs = array();
-	foreach ( array_slice( $ids, 0, $limit ) as $analog_id ) {
-		$analog = wc_get_product( $analog_id );
-		if ( $analog instanceof WC_Product && $analog->is_visible() && os_product_analog_matches( $product, $analog ) ) {
-			$analogs[] = $analog;
-		}
+	return array_values( array_unique( $ids ) );
+}
+
+/**
+ * HTML карточки аналога.
+ *
+ * @param WC_Product $analog Аналог.
+ * @return string
+ */
+function os_analog_card_html( $analog ) {
+	if ( ! $analog instanceof WC_Product ) {
+		return '';
 	}
 
-	return $analogs;
+	$analog_url   = $analog->get_permalink();
+	$analog_sku   = $analog->get_sku() ? $analog->get_sku() : (string) $analog->get_id();
+	$analog_oem   = $analog->get_meta( '_oem' );
+	$analog_stock = $analog->is_in_stock();
+	$analog_buy   = $analog->is_purchasable() && $analog_stock;
+
+	ob_start();
+	?>
+	<article class="part-row" data-analog data-analog-volume="<?php echo esc_attr( os_product_volume_slug( $analog ) ); ?>" data-analog-brand="<?php echo esc_attr( os_product_brand( $analog ) ); ?>">
+		<a class="part-row__photo" href="<?php echo esc_url( $analog_url ); ?>">
+			<img src="<?php echo esc_url( os_product_image_url( $analog ) ); ?>" alt="<?php echo esc_attr( $analog->get_name() ); ?>" width="160" height="120" loading="lazy">
+		</a>
+		<div class="part-row__info">
+			<p class="part-row__brand"><?php echo esc_html( os_product_brand( $analog ) . ' · ' . $analog_sku ); ?></p>
+			<h2><a href="<?php echo esc_url( $analog_url ); ?>"><?php echo esc_html( $analog->get_name() ); ?></a></h2>
+			<p class="part-row__sku">
+				<?php if ( $analog_oem ) : ?>
+					OEM <?php echo esc_html( $analog_oem ); ?> ·
+				<?php endif; ?>
+				<a href="<?php echo esc_url( $analog_url ); ?>"><?php esc_html_e( 'Возможные замены', 'os' ); ?></a>
+			</p>
+		</div>
+		<div class="part-row__meta">
+			<p class="part-row__stock <?php echo $analog_stock ? 'is-ok' : 'is-wait'; ?>"><?php echo esc_html( os_product_stock_label( $analog ) ); ?></p>
+			<p class="part-row__eta"><?php echo $analog_stock ? esc_html__( 'сегодня со склада', 'os' ) : esc_html__( 'поставка 2–3 дня', 'os' ); ?></p>
+		</div>
+		<div class="part-row__buy">
+			<strong><?php echo wp_kses_post( wc_price( $analog->get_price() ) ); ?></strong>
+			<button class="btn btn--small" type="button" data-add-cart="<?php echo esc_attr( (string) $analog->get_id() ); ?>" <?php disabled( ! $analog_buy ); ?>>
+				<?php esc_html_e( 'В корзину', 'os' ); ?>
+			</button>
+		</div>
+	</article>
+	<?php
+	return (string) ob_get_clean();
 }
 
 /**

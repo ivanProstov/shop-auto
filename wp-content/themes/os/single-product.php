@@ -52,7 +52,11 @@ get_header();
 		$details     = $product->get_description();
 		$fitment     = os_product_fitment( $product );
 		$fit_state   = os_product_fit_state( $product );
-		$analogs     = os_product_analogs( $product );
+		$analog_ids    = os_product_analog_ids( $product );
+		$analog_total  = count( $analog_ids );
+		$analog_limit  = os_analog_preview_limit();
+		$analogs       = os_product_analogs( $product, $analog_limit, 0 );
+		$analog_shown  = count( $analogs );
 		$shop_url    = os_shop_url();
 		?>
 		<article class="sku-sheet" itemscope itemtype="https://schema.org/Product">
@@ -197,6 +201,7 @@ get_header();
 						<div>
 							<p class="eyebrow"><?php esc_html_e( 'Проверка применяемости', 'os' ); ?></p>
 							<h2 data-product-fit-title><?php echo esc_html( $fit_state['title'] ); ?></h2>
+							<p class="sku-fit__status" data-product-fit-status <?php echo empty( $fit_state['status'] ) ? 'hidden' : ''; ?>><?php echo esc_html( $fit_state['status'] ); ?></p>
 							<p data-product-fit-text><?php echo esc_html( $fit_state['text'] ); ?></p>
 						</div>
 						<a class="btn btn--small" href="<?php echo esc_url( $fit_state['url'] ); ?>" data-product-fit-action><?php echo esc_html( $fit_state['action'] ); ?></a>
@@ -265,76 +270,100 @@ get_header();
 				</aside>
 			</div>
 			<?php if ( $fitment ) : ?>
-				<section class="sku-block">
+				<?php
+				$fitment_limit  = os_fitment_preview_limit();
+				$fitment_total  = count( $fitment );
+				$fitment_page   = array_slice( $fitment, 0, $fitment_limit );
+				$fitment_facets = os_product_fitment_facets( $product );
+				$fitment_shown  = count( $fitment_page );
+				?>
+				<section
+					class="sku-block sku-fitment"
+					data-fitment-block
+					data-product-id="<?php echo esc_attr( (string) $product->get_id() ); ?>"
+					data-fitment-total="<?php echo esc_attr( (string) $fitment_total ); ?>"
+					data-fitment-shown="<?php echo esc_attr( (string) $fitment_shown ); ?>"
+					data-fitment-models="<?php echo esc_attr( wp_json_encode( $fitment_facets['models'] ) ); ?>"
+				>
 					<h2><?php esc_html_e( 'Применяемость', 'os' ); ?></h2>
+					<div class="sku-fitment__filters">
+						<label>
+							<span><?php esc_html_e( 'Марка', 'os' ); ?></span>
+							<select data-fitment-make>
+								<option value=""><?php esc_html_e( 'Все марки', 'os' ); ?></option>
+								<?php foreach ( $fitment_facets['makes'] as $make_slug => $make_name ) : ?>
+									<option value="<?php echo esc_attr( $make_slug ); ?>"><?php echo esc_html( $make_name ); ?></option>
+								<?php endforeach; ?>
+							</select>
+						</label>
+						<label>
+							<span><?php esc_html_e( 'Модель', 'os' ); ?></span>
+							<select data-fitment-model disabled>
+								<option value=""><?php esc_html_e( 'Все модели', 'os' ); ?></option>
+							</select>
+						</label>
+					</div>
 					<div class="table-wrap">
 						<table>
 							<thead>
 								<tr>
 									<th><?php esc_html_e( 'Марка', 'os' ); ?></th>
 									<th><?php esc_html_e( 'Модель', 'os' ); ?></th>
+									<th><?php esc_html_e( 'Поколение', 'os' ); ?></th>
+									<th><?php esc_html_e( 'Годы', 'os' ); ?></th>
+									<th><?php esc_html_e( 'Двигатель', 'os' ); ?></th>
+									<th><?php esc_html_e( 'Объём', 'os' ); ?></th>
+									<th><?php esc_html_e( 'Коробка', 'os' ); ?></th>
 									<th></th>
 								</tr>
 							</thead>
 							<tbody data-product-cars>
-								<?php foreach ( $fitment as $row ) : ?>
-									<tr>
-										<td><?php echo esc_html( $row['make_name'] ); ?></td>
-										<td><?php echo esc_html( $row['model_name'] ); ?></td>
-										<td>
-											<a class="text-link" href="<?php echo esc_url( add_query_arg( array( 'fit' => '1', 'make' => $row['make'], 'model' => $row['model'] ), $shop_url ) ); ?>">
-												<?php esc_html_e( 'Подобрать к этой машине', 'os' ); ?>
-											</a>
-										</td>
-									</tr>
+								<?php foreach ( $fitment_page as $row ) : ?>
+									<?php echo os_fitment_row_html( $row, $shop_url ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 								<?php endforeach; ?>
 							</tbody>
 						</table>
 					</div>
+					<p class="sku-fitment__status" data-fitment-status>
+						<?php echo esc_html( sprintf( __( 'Показано %1$d из %2$d', 'os' ), $fitment_shown, $fitment_total ) ); ?>
+					</p>
+					<?php if ( $fitment_total > $fitment_limit ) : ?>
+						<button
+							class="btn btn--ghost sku-fitment__toggle"
+							type="button"
+							data-fitment-toggle
+							aria-expanded="false"
+						>
+							<?php echo esc_html( sprintf( __( 'Показать все (%d)', 'os' ), $fitment_total ) ); ?>
+						</button>
+					<?php endif; ?>
 				</section>
 			<?php endif; ?>
-		</article>
-		<?php if ( $analogs ) : ?>
-			<section class="sku-block" data-related-section>
+			<?php if ( $analogs ) : ?>
+			<section
+				class="sku-block"
+				data-related-section
+				data-product-id="<?php echo esc_attr( (string) $product->get_id() ); ?>"
+				data-analog-total="<?php echo esc_attr( (string) $analog_total ); ?>"
+				data-analog-shown="<?php echo esc_attr( (string) $analog_shown ); ?>"
+			>
 				<h2><?php esc_html_e( 'Аналоги и замены', 'os' ); ?></h2>
 				<div class="parts-list" data-related-grid>
 					<?php foreach ( $analogs as $analog ) : ?>
-						<?php
-						$analog_url   = $analog->get_permalink();
-						$analog_sku   = $analog->get_sku() ? $analog->get_sku() : (string) $analog->get_id();
-						$analog_oem   = $analog->get_meta( '_oem' );
-						$analog_stock = $analog->is_in_stock();
-						$analog_buy   = $analog->is_purchasable() && $analog_stock;
-						?>
-						<article class="part-row" data-analog data-analog-volume="<?php echo esc_attr( os_product_volume_slug( $analog ) ); ?>" data-analog-brand="<?php echo esc_attr( os_product_brand( $analog ) ); ?>">
-							<a class="part-row__photo" href="<?php echo esc_url( $analog_url ); ?>">
-								<img src="<?php echo esc_url( os_product_image_url( $analog ) ); ?>" alt="<?php echo esc_attr( $analog->get_name() ); ?>" width="160" height="120" loading="lazy">
-							</a>
-							<div class="part-row__info">
-								<p class="part-row__brand"><?php echo esc_html( os_product_brand( $analog ) . ' · ' . $analog_sku ); ?></p>
-								<h2><a href="<?php echo esc_url( $analog_url ); ?>"><?php echo esc_html( $analog->get_name() ); ?></a></h2>
-								<p class="part-row__sku">
-									<?php if ( $analog_oem ) : ?>
-										OEM <?php echo esc_html( $analog_oem ); ?> ·
-									<?php endif; ?>
-									<a href="<?php echo esc_url( $analog_url ); ?>"><?php esc_html_e( 'Возможные замены', 'os' ); ?></a>
-								</p>
-							</div>
-							<div class="part-row__meta">
-								<p class="part-row__stock <?php echo $analog_stock ? 'is-ok' : 'is-wait'; ?>"><?php echo esc_html( os_product_stock_label( $analog ) ); ?></p>
-								<p class="part-row__eta"><?php echo $analog_stock ? esc_html__( 'сегодня со склада', 'os' ) : esc_html__( 'поставка 2–3 дня', 'os' ); ?></p>
-							</div>
-							<div class="part-row__buy">
-								<strong><?php echo wp_kses_post( wc_price( $analog->get_price() ) ); ?></strong>
-								<button class="btn btn--small" type="button" data-add-cart="<?php echo esc_attr( (string) $analog->get_id() ); ?>" <?php disabled( ! $analog_buy ); ?>>
-									<?php esc_html_e( 'В корзину', 'os' ); ?>
-								</button>
-							</div>
-						</article>
+						<?php echo os_analog_card_html( $analog ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 					<?php endforeach; ?>
 				</div>
+				<p class="sku-analogs__status" data-analog-status>
+					<?php echo esc_html( sprintf( __( 'Показано %1$d из %2$d', 'os' ), $analog_shown, $analog_total ) ); ?>
+				</p>
+				<?php if ( $analog_total > $analog_limit ) : ?>
+					<button class="btn btn--ghost sku-analogs__toggle" type="button" data-analog-toggle>
+						<?php esc_html_e( 'Показать ещё', 'os' ); ?>
+					</button>
+				<?php endif; ?>
 			</section>
-		<?php endif; ?>
+			<?php endif; ?>
+		</article>
 		<?php
 		os_product_schema( $product );
 	endwhile;
