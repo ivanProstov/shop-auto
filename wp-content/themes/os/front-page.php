@@ -98,7 +98,7 @@ $featured   = new WP_Query(
 					}
 					$url = $product->get_permalink();
 					$sku = $product->get_sku() ? $product->get_sku() : (string) $product->get_id();
-					$oem = $product->get_meta( '_oem' );
+					$oem = os_product_oem( $product );
 					?>
 					<article class="product">
 						<a class="product__media" href="<?php echo esc_url( $url ); ?>">

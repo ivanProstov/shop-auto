@@ -9,7 +9,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'OS_THEME_VERSION', '0.2.77' );
+define( 'OS_THEME_VERSION', '0.2.78' );
 
 require_once get_template_directory() . '/inc/os-modules.php';
 

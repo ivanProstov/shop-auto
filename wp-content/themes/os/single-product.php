@@ -22,7 +22,7 @@ get_header();
 
 		$sku         = $product->get_sku() ? $product->get_sku() : (string) $product->get_id();
 		$brand       = os_product_brand( $product );
-		$oem         = $product->get_meta( '_oem' );
+		$oem         = os_product_oem( $product );
 		$gallery     = os_product_gallery_items( $product );
 		$in_wishlist = os_wishlist_has( $product->get_id() );
 		$is_variable       = $product->is_type( 'variable' );

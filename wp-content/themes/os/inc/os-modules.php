@@ -23,3 +23,4 @@ require_once $os_inc . 'fitment-json.php';
 require_once $os_inc . 'fitment-admin.php';
 require_once $os_inc . 'fitment-xlsx.php';
 require_once $os_inc . 'part-kind-admin.php';
+require_once $os_inc . 'oem-admin.php';

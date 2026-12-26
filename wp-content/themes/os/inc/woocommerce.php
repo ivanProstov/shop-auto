@@ -1788,7 +1788,7 @@ function os_analog_card_html( $analog ) {
 
 	$analog_url   = $analog->get_permalink();
 	$analog_sku   = $analog->get_sku() ? $analog->get_sku() : (string) $analog->get_id();
-	$analog_oem   = $analog->get_meta( '_oem' );
+	$analog_oem   = os_product_oem( $analog );
 	$analog_stock = $analog->is_in_stock();
 	$analog_buy   = $analog->is_purchasable() && $analog_stock;
 

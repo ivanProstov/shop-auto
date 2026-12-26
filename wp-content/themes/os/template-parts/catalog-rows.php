@@ -13,7 +13,7 @@ if ( ! $product ) {
 $url      = $product->get_permalink();
 $sku      = $product->get_sku() ? $product->get_sku() : (string) $product->get_id();
 $in_stock = $product->is_in_stock();
-$oem      = $product->get_meta( '_oem' );
+$oem      = os_product_oem( $product );
 ?>
 <article class="part-row">
 	<a class="part-row__photo" href="<?php echo esc_url( $url ); ?>">
