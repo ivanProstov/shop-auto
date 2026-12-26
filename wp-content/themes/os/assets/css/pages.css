@@ -138,8 +138,8 @@
 .parts-toolbar select {
   min-height: 40px;
   border: 1px solid var(--line);
-  background: #fff;
-  padding: 0 10px;
+  background-color: #fff;
+  padding: 0 36px 0 10px;
   border-radius: 10px;
 }
 .parts-filters {
@@ -609,12 +609,16 @@ body.is-lightbox-open { overflow: hidden; }
   font-size: 13px;
   color: var(--muted);
 }
+.sku-fitment__filters .os-select {
+  min-width: 180px;
+}
 .sku-fitment__filters select {
   min-height: 40px;
   min-width: 180px;
-  padding: 0 10px;
+  padding: 0 36px 0 10px;
   border: 1px solid var(--line);
-  background: #fff;
+  border-radius: 10px;
+  background-color: #fff;
   color: inherit;
   font: inherit;
 }

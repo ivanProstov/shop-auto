@@ -477,6 +477,7 @@
     });
     select.innerHTML = html;
     select.disabled = !items.length;
+    if (typeof select._osSelectRefresh === "function") select._osSelectRefresh();
   }
 
   function pickerRequest(payload) {
@@ -1322,6 +1323,7 @@
       });
       modelSelect.disabled = !make;
       modelSelect.value = "";
+      if (typeof modelSelect._osSelectRefresh === "function") modelSelect._osSelectRefresh();
     }
 
     function requestFitment(offset, limit, replace) {
@@ -1528,4 +1530,174 @@
       });
     });
   }
+
+  function optionLabel(option) {
+    return (option && option.textContent ? option.textContent : "").trim();
+  }
+
+  function closeSelectPanels(except) {
+    document.querySelectorAll(".os-select.is-open").forEach(function (wrap) {
+      if (wrap === except) return;
+      wrap.classList.remove("is-open");
+      var panel = wrap.querySelector(".os-select__panel");
+      if (panel) panel.hidden = true;
+    });
+  }
+
+  function enhanceSelect(select) {
+    if (!select || select.dataset.osSelect === "1" || select.multiple || select.size > 1) return;
+    if (select.closest("#wpadminbar") || select.closest(".os-select__panel")) return;
+
+    select.dataset.osSelect = "1";
+    var wrap = document.createElement("div");
+    wrap.className = "os-select";
+    select.parentNode.insertBefore(wrap, select);
+    wrap.appendChild(select);
+
+    var panel = document.createElement("div");
+    panel.className = "os-select__panel";
+    panel.hidden = true;
+    panel.innerHTML = '<input class="os-select__search" type="search" placeholder="Поиск" autocomplete="off" aria-label="Поиск по списку"><ul class="os-select__list" role="listbox"></ul>';
+    wrap.appendChild(panel);
+
+    var search = panel.querySelector(".os-select__search");
+    var list = panel.querySelector(".os-select__list");
+    var activeIndex = -1;
+
+    function visibleOptions() {
+      return Array.prototype.slice.call(list.querySelectorAll(".os-select__option"));
+    }
+
+    function paintActive() {
+      visibleOptions().forEach(function (item, index) {
+        item.classList.toggle("is-active", index === activeIndex);
+      });
+    }
+
+    function renderList() {
+      var query = (search.value || "").trim().toLowerCase();
+      list.innerHTML = "";
+      var shown = 0;
+      Array.prototype.forEach.call(select.options, function (option, index) {
+        var label = optionLabel(option);
+        if (query && label.toLowerCase().indexOf(query) === -1) return;
+        var item = document.createElement("li");
+        item.className = "os-select__option";
+        item.setAttribute("role", "option");
+        item.setAttribute("data-index", String(index));
+        item.textContent = label;
+        if (option.selected) item.classList.add("is-selected");
+        if (option.disabled) item.setAttribute("aria-disabled", "true");
+        list.appendChild(item);
+        shown += 1;
+      });
+      if (!shown) {
+        var empty = document.createElement("li");
+        empty.className = "os-select__empty";
+        empty.textContent = "Ничего не найдено";
+        list.appendChild(empty);
+      }
+      activeIndex = shown ? 0 : -1;
+      paintActive();
+    }
+
+    function closePanel() {
+      wrap.classList.remove("is-open");
+      panel.hidden = true;
+      search.value = "";
+    }
+
+    function openPanel() {
+      if (select.disabled) return;
+      closeSelectPanels(wrap);
+      wrap.classList.add("is-open");
+      panel.hidden = false;
+      search.value = "";
+      renderList();
+      search.focus();
+    }
+
+    function chooseIndex(index) {
+      var option = select.options[index];
+      if (!option || option.disabled) return;
+      select.selectedIndex = index;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+      closePanel();
+      select.focus();
+    }
+
+    select._osSelectRefresh = function () {
+      wrap.classList.toggle("is-disabled", select.disabled);
+      if (select.disabled) closePanel();
+      else if (!panel.hidden) renderList();
+    };
+
+    wrap.addEventListener("mousedown", function (event) {
+      if (event.target.closest(".os-select__panel")) return;
+      if (select.disabled) return;
+      event.preventDefault();
+      if (panel.hidden) openPanel();
+      else closePanel();
+    });
+
+    select.addEventListener("keydown", function (event) {
+      if (select.disabled) return;
+      if (event.key === "ArrowDown" || event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        openPanel();
+      }
+    });
+
+    search.addEventListener("input", renderList);
+    search.addEventListener("keydown", function (event) {
+      var items = visibleOptions();
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closePanel();
+        select.focus();
+        return;
+      }
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        if (!items.length) return;
+        activeIndex = Math.min(items.length - 1, activeIndex + 1);
+        paintActive();
+        items[activeIndex].scrollIntoView({ block: "nearest" });
+        return;
+      }
+      if (event.key === "ArrowUp") {
+        event.preventDefault();
+        if (!items.length) return;
+        activeIndex = Math.max(0, activeIndex - 1);
+        paintActive();
+        items[activeIndex].scrollIntoView({ block: "nearest" });
+        return;
+      }
+      if (event.key === "Enter") {
+        event.preventDefault();
+        if (activeIndex < 0 || !items[activeIndex]) return;
+        chooseIndex(Number(items[activeIndex].getAttribute("data-index")));
+      }
+    });
+
+    list.addEventListener("mousedown", function (event) {
+      var item = event.target.closest(".os-select__option");
+      if (!item) return;
+      event.preventDefault();
+      chooseIndex(Number(item.getAttribute("data-index")));
+    });
+
+    select._osSelectRefresh();
+  }
+
+  function enhanceAllSelects(root) {
+    (root || document).querySelectorAll("select").forEach(enhanceSelect);
+  }
+
+  enhanceAllSelects(document);
+
+  document.addEventListener("mousedown", function (event) {
+    if (event.target.closest(".os-select")) return;
+    closeSelectPanels();
+  });
 })();

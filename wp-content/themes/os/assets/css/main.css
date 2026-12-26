@@ -54,6 +54,74 @@ img { display: block; max-width: 100%; }
 [hidden] { display: none !important; }
 a { color: inherit; text-decoration: none; }
 button, input, select { font: inherit; }
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-color: #fff;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='none' stroke='%23161410' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round' d='M1.2 1.4 6 6.2 10.8 1.4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 12px 8px;
+  padding-right: 36px;
+  cursor: pointer;
+}
+select:disabled {
+  cursor: not-allowed;
+  opacity: 0.62;
+}
+.os-select {
+  position: relative;
+  display: block;
+  width: 100%;
+}
+.os-select select { width: 100%; }
+.os-select.is-open select {
+  border-color: var(--graphite);
+}
+.os-select__panel {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  overflow: hidden;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 14px 32px rgba(17, 18, 20, 0.12);
+}
+.os-select__search {
+  width: 100%;
+  min-height: 42px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  padding: 0 12px;
+  background: #fff;
+}
+.os-select__list {
+  max-height: 240px;
+  margin: 0;
+  padding: 6px;
+  overflow: auto;
+  list-style: none;
+}
+.os-select__option {
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.os-select__option:hover,
+.os-select__option.is-active {
+  background: rgba(22, 20, 16, 0.06);
+}
+.os-select__option.is-selected {
+  font-weight: 700;
+}
+.os-select__empty {
+  padding: 10px;
+  color: var(--muted);
+}
 h1, h2, h3 { margin: 0; line-height: 1.12; font-weight: 600; }
 p { margin: 0; }
 
@@ -643,7 +711,10 @@ p { margin: 0; }
   border: 1px solid var(--line);
   border-radius: 12px;
   padding: 0 12px;
-  background: #fff;
+  background-color: #fff;
+}
+.finder select, .field select {
+  padding-right: 36px;
 }
 .field { display: grid; gap: 6px; font-size: 14px; font-weight: 600; }
 .field textarea { min-height: 110px; padding: 12px; }
