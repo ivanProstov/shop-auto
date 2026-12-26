@@ -9,7 +9,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'OS_THEME_VERSION', '0.2.73' );
+define( 'OS_THEME_VERSION', '0.2.76' );
 
 require_once get_template_directory() . '/inc/os-modules.php';
 
@@ -126,6 +126,8 @@ function os_enqueue_assets() {
 			'fitOkText'     => __( 'Выбранная машина есть в применяемости этой детали.', 'os' ),
 			'fitMissText'   => __( 'Выбранной машины нет в применяемости этой детали.', 'os' ),
 			'fitChange'     => __( 'Сменить авто', 'os' ),
+			'fitReset'      => __( 'Сбросить авто', 'os' ),
+			'fitCurrent'    => __( 'Сейчас выбрано: %s', 'os' ),
 		)
 	);
 }

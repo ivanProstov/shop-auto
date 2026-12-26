@@ -31,6 +31,144 @@
     document.cookie = "os_vehicle=" + encodeURIComponent(JSON.stringify(vehicle)) + ";path=/;max-age=31536000;SameSite=Lax";
   }
 
+  function clearVehicleStorage() {
+    try {
+      window.localStorage.removeItem(vehicleKey);
+    } catch (error) {}
+    document.cookie = "os_vehicle=;path=/;max-age=0;expires=Thu, 01 Jan 1970 00:00:00 GMT;SameSite=Lax";
+  }
+
+  function vehicleCatalogUrl(vehicle) {
+    var shop = (window.osTheme && osTheme.shopUrl) || "/shop/";
+    if (!vehicle || !vehicle.make || !vehicle.model) return shop;
+    var params = new URLSearchParams();
+    params.set("fit", "1");
+    params.set("make", vehicle.make_slug || vehicle.make);
+    params.set("model", vehicle.model_slug || vehicle.model);
+    if (vehicle.make_name) params.set("make_name", vehicle.make_name);
+    if (vehicle.model_name) params.set("model_name", vehicle.model_name);
+    if (vehicle.generation) params.set("generation", vehicle.generation);
+    if (vehicle.vehicle_id) params.set("vehicle_id", vehicle.vehicle_id);
+    if (vehicle.year) params.set("vehicle_year", vehicle.year);
+    if (vehicle.engine) params.set("engine", vehicle.engine);
+    if (vehicle.volume) params.set("volume", vehicle.volume);
+    if (vehicle.transmission) params.set("transmission", vehicle.transmission);
+    return shop + (shop.indexOf("?") >= 0 ? "&" : "?") + params.toString();
+  }
+
+  function decodeFitmentSlug(value) {
+    var raw = String(value || "");
+    try {
+      raw = decodeURIComponent(raw);
+    } catch (error) {}
+    return raw;
+  }
+
+  function normalizeFitmentModel(value) {
+    var slug = decodeFitmentSlug(value).toLowerCase().replace(/[+_]/g, "-").replace(/\s+/g, "-");
+    slug = slug.replace(/-?(серия|серии|series)$/i, "");
+    return slug.replace(/-+$/g, "");
+  }
+
+  function normalizeFitmentKey(make, model) {
+    return decodeFitmentSlug(make).toLowerCase() + ":" + normalizeFitmentModel(model);
+  }
+
+  function parseFitmentYear(value) {
+    var year = parseInt(String(value || ""), 10);
+    return year > 0 ? year : 0;
+  }
+
+  function fitmentYearInRow(row, year) {
+    year = parseFitmentYear(year);
+    if (!year) return true;
+    var start = parseFitmentYear(row && row.year_start);
+    var end = parseFitmentYear(row && row.year_end);
+    if (start && year < start) return false;
+    if (end && year > end) return false;
+    return true;
+  }
+
+  function fitmentModelsMatch(vehicle, row) {
+    var rowModel = normalizeFitmentModel(row && row.model);
+    var vehicleModels = [
+      vehicle.model_slug,
+      vehicle.model,
+      vehicle.model_name
+    ];
+    for (var i = 0; i < vehicleModels.length; i++) {
+      if (vehicleModels[i] && normalizeFitmentModel(vehicleModels[i]) === rowModel) return true;
+    }
+    return false;
+  }
+
+  function fitmentRowMatchesVehicle(row, vehicle) {
+    var vehicleId = parseInt(vehicle.vehicle_id || "0", 10) || 0;
+    var rowId = parseInt((row && row.vehicle_id) || "0", 10) || 0;
+    if (vehicleId && rowId) {
+      if (vehicleId !== rowId) return false;
+    } else {
+      var make = decodeFitmentSlug(vehicle.make_slug || vehicle.make).toLowerCase();
+      var rowMake = decodeFitmentSlug(row && row.make).toLowerCase();
+      if (!make || !rowMake || make !== rowMake || !fitmentModelsMatch(vehicle, row)) return false;
+      var generation = String(vehicle.generation || "");
+      var rowGeneration = String((row && row.generation) || "");
+      if (generation && rowGeneration && generation !== rowGeneration) return false;
+    }
+    return fitmentYearInRow(row, vehicle.year);
+  }
+
+  function fitmentEnginePairsMatch(left, right) {
+    var leftType = String((left && (left.engine || left.type)) || "");
+    var rightType = String((right && (right.engine || right.type)) || "");
+    var leftVolume = String((left && left.volume) || "");
+    var rightVolume = String((right && right.volume) || "");
+    if (leftType && rightType && leftType !== rightType) return false;
+    if (leftVolume && rightVolume && leftVolume !== rightVolume) return false;
+    return true;
+  }
+
+  function fitmentParamsMatch(vehicle, row) {
+    var vehicleEngines = [];
+    if (vehicle.engine || vehicle.volume) {
+      vehicleEngines.push({
+        engine: vehicle.engine || "",
+        volume: vehicle.volume || ""
+      });
+    }
+    var rowEngines = row && Array.isArray(row.engines) ? row.engines : [];
+    if (vehicleEngines.length && rowEngines.length) {
+      var engineMatch = vehicleEngines.some(function (left) {
+        return rowEngines.some(function (right) {
+          return fitmentEnginePairsMatch(left, right);
+        });
+      });
+      if (!engineMatch) return false;
+    }
+    var vehicleGears = vehicle.transmission ? [String(vehicle.transmission)] : [];
+    var rowGears = row && Array.isArray(row.transmissions) ? row.transmissions.map(String) : [];
+    if (vehicleGears.length && rowGears.length) {
+      var gearMatch = vehicleGears.some(function (gear) {
+        return rowGears.indexOf(gear) !== -1;
+      });
+      if (!gearMatch) return false;
+    }
+    return true;
+  }
+
+  function productFitsVehicle(box, vehicle) {
+    var rows = [];
+    try {
+      rows = JSON.parse(box.getAttribute("data-fitment-rows") || "[]");
+    } catch (error) {
+      rows = [];
+    }
+    if (!Array.isArray(rows) || !rows.length) return false;
+    return rows.some(function (row) {
+      return fitmentRowMatchesVehicle(row, vehicle) && fitmentParamsMatch(vehicle, row);
+    });
+  }
+
   function vehicleLabel(vehicle) {
     if (!vehicle || !vehicle.make || !vehicle.model) {
       return (window.osTheme && osTheme.fitEmptyTitle) || "Автомобиль не выбран";
@@ -53,6 +191,46 @@
     if (node) node.textContent = vehicleLabel(readVehicle());
   }
 
+  function paintPickerCurrent() {
+    var box = document.querySelector("[data-vehicle-current]");
+    if (!box) return;
+    var vehicle = readVehicle();
+    var label = box.querySelector("[data-vehicle-current-label]");
+    var catalog = box.querySelector("[data-vehicle-catalog]");
+    if (!vehicle || !vehicle.make || !vehicle.model) {
+      box.hidden = true;
+      return;
+    }
+    box.hidden = false;
+    if (label) {
+      var template = (window.osTheme && osTheme.fitCurrent) || "Сейчас выбрано: %s";
+      label.textContent = template.replace("%s", vehicleLabel(vehicle));
+    }
+    if (catalog) catalog.setAttribute("href", vehicleCatalogUrl(vehicle));
+  }
+
+  function paintStockCar() {
+    var box = document.querySelector("[data-stock-car]");
+    if (!box) return;
+    var vehicle = readVehicle();
+    var label = box.querySelector("[data-stock-car-label]");
+    var action = box.querySelector("[data-stock-car-action]");
+    var reset = box.querySelector("[data-vehicle-reset]");
+    var hasVehicle = !!(vehicle && vehicle.make && vehicle.model);
+    if (label) label.textContent = vehicleLabel(vehicle);
+    if (action) action.textContent = hasVehicle
+      ? ((window.osTheme && osTheme.fitChange) || "Сменить авто")
+      : ((window.osTheme && osTheme.fitEmptyAction) || "Выбрать авто");
+    if (reset) reset.hidden = !hasVehicle;
+  }
+
+  function paintVehicleUi() {
+    paintCurrentCar();
+    paintProductFit();
+    paintPickerCurrent();
+    paintStockCar();
+  }
+
   function paintProductFit() {
     var box = document.querySelector("[data-product-fit]");
     if (!box) return;
@@ -61,6 +239,7 @@
     var status = box.querySelector("[data-product-fit-status]");
     var text = box.querySelector("[data-product-fit-text]");
     var action = box.querySelector("[data-product-fit-action]");
+    var reset = box.querySelector("[data-product-fit-reset]");
     box.classList.remove("is-ok", "is-miss");
     if (!vehicle || !vehicle.make || !vehicle.model) {
       if (title) title.textContent = (window.osTheme && osTheme.fitEmptyTitle) || "Автомобиль не выбран";
@@ -70,12 +249,10 @@
       }
       if (text) text.textContent = (window.osTheme && osTheme.fitEmptyText) || "Выберите машину, чтобы сразу увидеть, встанет ли деталь.";
       if (action) action.textContent = (window.osTheme && osTheme.fitEmptyAction) || "Выбрать авто";
+      if (reset) reset.hidden = true;
       return;
     }
-    var keys = (box.getAttribute("data-fitment") || "").split(",").filter(Boolean);
-    var makeKey = vehicle.make_slug || vehicle.make;
-    var modelKey = vehicle.model_slug || vehicle.model;
-    var fits = keys.indexOf(makeKey + ":" + modelKey) !== -1;
+    var fits = productFitsVehicle(box, vehicle);
     box.classList.toggle("is-ok", fits);
     box.classList.toggle("is-miss", !fits);
     if (title) title.textContent = vehicleLabel(vehicle);
@@ -91,6 +268,7 @@
         : ((window.osTheme && osTheme.fitMissText) || "Выбранной машины нет в применяемости этой детали.");
     }
     if (action) action.textContent = (window.osTheme && osTheme.fitChange) || "Сменить авто";
+    if (reset) reset.hidden = false;
   }
 
   function addProductToCart(productId, quantity, button, note, extra) {
@@ -355,6 +533,69 @@
       })[0] || null;
     }
 
+    function setSelectValue(select, value) {
+      if (!select || !value) return false;
+      var wanted = String(value);
+      for (var i = 0; i < select.options.length; i++) {
+        var option = select.options[i];
+        if (option.value === wanted || option.getAttribute("data-slug") === wanted) {
+          select.selectedIndex = i;
+          return true;
+        }
+      }
+      return false;
+    }
+
+    function loadModels() {
+      if (!makeNode.value) {
+        resetFrom(1);
+        return Promise.resolve();
+      }
+      return pickerRequest({ type: "models", brand: makeNode.value }).then(function (payload) {
+        var models = payload && payload.success ? payload.data : [];
+        fillSelect(modelNode, models.map(function (item) {
+          return { id: item.name || item, name: item.name || item };
+        }), "Модель");
+        Array.prototype.forEach.call(modelNode.options, function (option, index) {
+          if (!option.value) return;
+          var item = models[index - 1];
+          option.setAttribute("data-slug", item && item.slug ? item.slug : option.value);
+        });
+      });
+    }
+
+    function loadGenerations() {
+      if (!makeNode.value || !modelNode.value) {
+        resetFrom(2);
+        return Promise.resolve();
+      }
+      return pickerRequest({ type: "generations", brand: makeNode.value, model: modelNode.value }).then(function (payload) {
+        generations = payload && payload.success ? payload.data : [];
+        fillSelect(generationNode, generations.map(function (item) {
+          return { id: item.generation, name: item.generation };
+        }), "Поколение");
+      });
+    }
+
+    function loadYears() {
+      var current = selectedGeneration();
+      if (vehicleIdNode) vehicleIdNode.value = current ? String(current.id) : "";
+      if (!current) {
+        resetFrom(3);
+        return Promise.resolve();
+      }
+      return pickerRequest({
+        type: "years",
+        brand: makeNode.value,
+        model: modelNode.value,
+        generation: generationNode.value,
+        vehicle_id: current.id
+      }).then(function (payload) {
+        var years = payload && payload.success ? payload.data : [];
+        fillSelect(yearNode, years.map(function (item) { return { id: item, name: item }; }), "Год");
+      });
+    }
+
     function loadParams() {
       if (!makeNode.value || !modelNode.value || !generationNode.value || !yearNode.value) {
         resetFrom(4);
@@ -378,48 +619,65 @@
       });
     }
 
-    makeNode.addEventListener("change", function () {
+    var restoreSeq = 0;
+
+    function resetForm() {
+      restoreSeq += 1;
+      makeNode.value = "";
       resetFrom(1);
-      if (!makeNode.value) return;
-      pickerRequest({ type: "models", brand: makeNode.value }).then(function (payload) {
-        var models = payload && payload.success ? payload.data : [];
-        fillSelect(modelNode, models.map(function (item) {
-          return { id: item.name || item, name: item.name || item };
-        }), "Модель");
-        Array.prototype.forEach.call(modelNode.options, function (option, index) {
-          if (!option.value) return;
-          var item = models[index - 1];
-          option.setAttribute("data-slug", item && item.slug ? item.slug : option.value);
+    }
+
+    function restoreForm(vehicle) {
+      if (!vehicle || (!vehicle.make_name && !vehicle.make)) return Promise.resolve();
+      var seq = ++restoreSeq;
+      resetFrom(1);
+      if (!setSelectValue(makeNode, vehicle.make_name || vehicle.make) && vehicle.make) {
+        setSelectValue(makeNode, vehicle.make);
+      }
+      if (!makeNode.value) return Promise.resolve();
+      return loadModels().then(function () {
+        if (seq !== restoreSeq) return;
+        if (!setSelectValue(modelNode, vehicle.model_name || vehicle.model) && vehicle.model) {
+          setSelectValue(modelNode, vehicle.model);
+        }
+        if (!modelNode.value) return;
+        return loadGenerations().then(function () {
+          if (seq !== restoreSeq) return;
+          setSelectValue(generationNode, vehicle.generation);
+          if (!generationNode.value) return;
+          return loadYears().then(function () {
+            if (seq !== restoreSeq) return;
+            setSelectValue(yearNode, vehicle.year);
+            if (!yearNode.value) return;
+            return loadParams().then(function () {
+              if (seq !== restoreSeq) return;
+              setSelectValue(engineNode, vehicle.engine);
+              setSelectValue(volumeNode, vehicle.volume);
+              setSelectValue(transmissionNode, vehicle.transmission);
+            });
+          });
         });
       });
+    }
+
+    root._osVehicleForm = {
+      reset: resetForm,
+      restore: restoreForm
+    };
+
+    makeNode.addEventListener("change", function () {
+      resetFrom(1);
+      loadModels();
     });
 
     modelNode.addEventListener("change", function () {
       resetFrom(2);
-      if (!makeNode.value || !modelNode.value) return;
-      pickerRequest({ type: "generations", brand: makeNode.value, model: modelNode.value }).then(function (payload) {
-        generations = payload && payload.success ? payload.data : [];
-        fillSelect(generationNode, generations.map(function (item) {
-          return { id: item.generation, name: item.generation };
-        }), "Поколение");
-      });
+      loadGenerations();
     });
 
     generationNode.addEventListener("change", function () {
       resetFrom(3);
-      var current = selectedGeneration();
-      if (vehicleIdNode) vehicleIdNode.value = current ? String(current.id) : "";
-      if (!current) return;
-      pickerRequest({
-        type: "years",
-        brand: makeNode.value,
-        model: modelNode.value,
-        generation: generationNode.value,
-        vehicle_id: current.id
-      }).then(function (payload) {
-        var years = payload && payload.success ? payload.data : [];
-        fillSelect(yearNode, years.map(function (item) { return { id: item, name: item }; }), "Год");
-      });
+      loadYears();
     });
 
     yearNode.addEventListener("change", function () {
@@ -1172,10 +1430,35 @@
     });
   });
 
+  function eachVehicleForm(callback) {
+    document.querySelectorAll("[data-finder]").forEach(function (finderRoot) {
+      if (finderRoot._osVehicleForm) callback(finderRoot._osVehicleForm);
+    });
+  }
+
+  function resetVehicleForms() {
+    eachVehicleForm(function (formApi) {
+      formApi.reset();
+    });
+  }
+
+  function restoreVehicleForms() {
+    var vehicle = readVehicle();
+    if (!vehicle || !vehicle.make || !vehicle.model) return;
+    eachVehicleForm(function (formApi) {
+      formApi.restore(vehicle);
+    });
+  }
+
+  function clearSelectedVehicle() {
+    clearVehicleStorage();
+    resetVehicleForms();
+    paintVehicleUi();
+  }
+
   var bootVehicle = readVehicle();
   if (bootVehicle && bootVehicle.make && bootVehicle.model) writeVehicle(bootVehicle);
-  paintCurrentCar();
-  paintProductFit();
+  paintVehicleUi();
 
   document.querySelectorAll("[data-finder] form[data-finder-car], [data-finder-car]").forEach(function (form) {
     if (!(form instanceof HTMLFormElement)) return;
@@ -1210,6 +1493,13 @@
 
   document.querySelectorAll("[data-finder]").forEach(function (finderRoot) {
     bindVehicleForm(finderRoot);
+  });
+  restoreVehicleForms();
+
+  document.querySelectorAll("[data-vehicle-reset]").forEach(function (button) {
+    button.addEventListener("click", function () {
+      clearSelectedVehicle();
+    });
   });
 
   document.querySelectorAll("form.header-search, form.search-panel, form[data-finder-sku]").forEach(function (form) {

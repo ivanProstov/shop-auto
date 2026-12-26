@@ -22,7 +22,6 @@
   color: #fff;
   border-color: var(--graphite);
 }
-
 .parts-page { padding-top: 8px; }
 .stock-head {
   display: grid;
@@ -49,6 +48,27 @@
   border-left: 3px solid var(--gold);
 }
 .stock-car p { font-weight: 700; }
+.stock-car__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.picker-current {
+  display: grid;
+  gap: 12px;
+  margin-top: 18px;
+  padding: 16px 18px;
+  background: #f7f1e6;
+  border-left: 3px solid var(--gold);
+}
+.picker-current p { margin: 0; font-weight: 700; }
+.picker-current__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
 
 .parts-shell { display: grid; gap: 16px; }
 .parts-side { display: grid; gap: 12px; align-content: start; }
@@ -506,6 +526,12 @@ body.is-lightbox-open { overflow: hidden; }
 .sku-fit.is-ok { border-left-color: var(--ok); background: color-mix(in srgb, var(--ok) 8%, transparent); }
 .sku-fit.is-miss { border-left-color: var(--danger); background: color-mix(in srgb, var(--danger) 8%, transparent); }
 .sku-fit h2 { font-size: 22px; margin: 4px 0; font-family: var(--display); }
+.sku-fit__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
 .sku-fit__status { margin: 0 0 4px; font-weight: 700; }
 .sku-fit.is-ok .sku-fit__status { color: var(--ok); }
 .sku-fit.is-miss .sku-fit__status { color: var(--danger); }

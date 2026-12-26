@@ -197,6 +197,7 @@ get_header();
 						class="<?php echo esc_attr( $fit_state['class'] ); ?>"
 						data-product-fit
 						data-fitment="<?php echo esc_attr( implode( ',', os_product_fitment_keys( $product ) ) ); ?>"
+						data-fitment-rows="<?php echo esc_attr( wp_json_encode( os_product_fitment( $product ) ) ); ?>"
 					>
 						<div>
 							<p class="eyebrow"><?php esc_html_e( 'Проверка применяемости', 'os' ); ?></p>
@@ -204,7 +205,10 @@ get_header();
 							<p class="sku-fit__status" data-product-fit-status <?php echo empty( $fit_state['status'] ) ? 'hidden' : ''; ?>><?php echo esc_html( $fit_state['status'] ); ?></p>
 							<p data-product-fit-text><?php echo esc_html( $fit_state['text'] ); ?></p>
 						</div>
-						<a class="btn btn--small" href="<?php echo esc_url( $fit_state['url'] ); ?>" data-product-fit-action><?php echo esc_html( $fit_state['action'] ); ?></a>
+						<div class="sku-fit__actions">
+							<a class="btn btn--small" href="<?php echo esc_url( $fit_state['url'] ); ?>" data-product-fit-action><?php echo esc_html( $fit_state['action'] ); ?></a>
+							<button class="btn btn--ghost btn--small" type="button" data-vehicle-reset data-product-fit-reset<?php echo empty( $fit_state['status'] ) ? ' hidden' : ''; ?>><?php esc_html_e( 'Сбросить авто', 'os' ); ?></button>
+						</div>
 					</section>
 				</div>
 				<aside class="sku-buy" itemprop="offers" itemscope itemtype="https://schema.org/Offer">

@@ -23,9 +23,12 @@ $vehicle    = os_picker_current_vehicle();
 			<h1><?php echo esc_html( $title ); ?></h1>
 			<p><?php echo esc_html( sprintf( /* translators: %d product count */ __( '%d позиций на складе', 'os' ), $count ) ); ?></p>
 		</div>
-		<div class="stock-car">
-			<p><?php echo esc_html( $vehicle ? os_vehicle_label( $vehicle ) : __( 'Автомобиль не выбран', 'os' ) ); ?></p>
-			<a class="btn btn--small" href="<?php echo esc_url( os_page_url( 'podbor-po-avto' ) ); ?>"><?php echo esc_html( $vehicle ? __( 'Сменить авто', 'os' ) : __( 'Выбрать авто', 'os' ) ); ?></a>
+		<div class="stock-car" data-stock-car>
+			<p data-stock-car-label><?php echo esc_html( $vehicle ? os_vehicle_label( $vehicle ) : __( 'Автомобиль не выбран', 'os' ) ); ?></p>
+			<div class="stock-car__actions">
+				<a class="btn btn--small" data-stock-car-action href="<?php echo esc_url( os_page_url( 'podbor-po-avto' ) ); ?>"><?php echo esc_html( $vehicle ? __( 'Сменить авто', 'os' ) : __( 'Выбрать авто', 'os' ) ); ?></a>
+				<button class="btn btn--ghost btn--small" type="button" data-vehicle-reset<?php echo $vehicle ? '' : ' hidden'; ?>><?php esc_html_e( 'Сбросить авто', 'os' ); ?></button>
+			</div>
 		</div>
 	</section>
 	<div class="parts-shell">
