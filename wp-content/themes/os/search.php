@@ -23,18 +23,30 @@ get_header();
 			</h1>
 		</div>
 	</section>
-	<?php if ( have_posts() ) : ?>
-		<div class="parts-list">
-			<?php
-			while ( have_posts() ) {
-				the_post();
-				get_template_part( 'template-parts/catalog', 'rows' );
-			}
-			?>
-		</div>
-	<?php else : ?>
-		<p><?php esc_html_e( 'Товары не найдены', 'os' ); ?></p>
-	<?php endif; ?>
+	<div class="parts-shell">
+		<aside class="parts-side">
+			<?php get_template_part( 'template-parts/catalog', 'filters' ); ?>
+		</aside>
+		<section class="parts-main">
+			<?php if ( have_posts() ) : ?>
+				<div class="parts-list">
+					<?php
+					while ( have_posts() ) {
+						the_post();
+						get_template_part( 'template-parts/catalog', 'rows' );
+					}
+					?>
+				</div>
+				<?php
+				if ( function_exists( 'woocommerce_pagination' ) ) {
+					woocommerce_pagination();
+				}
+				?>
+			<?php else : ?>
+				<p><?php esc_html_e( 'Товары не найдены', 'os' ); ?></p>
+			<?php endif; ?>
+		</section>
+	</div>
 </main>
 <?php
 get_footer();

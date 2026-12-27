@@ -26,6 +26,66 @@ function os_byn_currency_symbol( $symbol, $currency ) {
 add_filter( 'woocommerce_currency_symbol', 'os_byn_currency_symbol', 10, 2 );
 
 /**
+ * Цена на витрине: число, пробел, валюта.
+ *
+ * @return string
+ */
+function os_woocommerce_price_format() {
+	return '%2$s&nbsp;%1$s';
+}
+add_filter( 'woocommerce_price_format', 'os_woocommerce_price_format' );
+
+/**
+ * Пустая или нулевая цена: на витрине её не показываем числом.
+ *
+ * @param float|string|null $amount Сумма.
+ * @return bool
+ */
+function os_price_is_empty( $amount ) {
+	return null === $amount || '' === $amount || (float) $amount <= 0;
+}
+
+/**
+ * Подпись вместо нулевой цены.
+ *
+ * @return string
+ */
+function os_price_on_request_label() {
+	return __( 'Цена по запросу', 'os' );
+}
+
+/**
+ * Единая текстовая цена витрины.
+ *
+ * @param float|string|null $amount           Сумма.
+ * @param bool              $zero_as_request  Для цены товара ноль заменяется подписью. Для фильтра цены ноль остаётся числом.
+ * @return string
+ */
+function os_format_price( $amount, $zero_as_request = true ) {
+	if ( $zero_as_request && os_price_is_empty( $amount ) ) {
+		return os_price_on_request_label();
+	}
+
+	$symbol = function_exists( 'get_woocommerce_currency_symbol' ) ? get_woocommerce_currency_symbol() : 'BYN';
+
+	return os_compact_price_number( $amount ) . ' ' . $symbol;
+}
+
+/**
+ * Единая HTML-цена витрины.
+ *
+ * @param float|string|null $amount Сумма.
+ * @return string
+ */
+function os_format_price_html( $amount ) {
+	if ( os_price_is_empty( $amount ) ) {
+		return '<span class="os-price-request">' . esc_html( os_price_on_request_label() ) . '</span>';
+	}
+
+	return os_card_price_amount_html( $amount );
+}
+
+/**
  * URL каталога WooCommerce.
  *
  * @return string
@@ -240,25 +300,84 @@ function os_current_product_cat() {
 }
 
 /**
- * Соседние и дочерние рубрики для навигации внутри текущей категории.
+ * Верхняя рубрика раздела: сама категория, если она корневая.
  *
  * @param WP_Term $term Текущая рубрика.
- * @return array{siblings: array<int, WP_Term>, children: array<int, WP_Term>}
+ * @return WP_Term
  */
-function os_product_cat_nav( $term ) {
-	$visibility = array(
-		'include_hidden_in_grid' => true,
-	);
+function os_product_cat_top_ancestor( $term ) {
+	$guard = 0;
 
-	$siblings = array();
-	if ( (int) $term->parent > 0 ) {
-		$siblings = os_product_cat_children( (int) $term->parent, $visibility );
+	while ( $term instanceof WP_Term && (int) $term->parent > 0 && $guard < 8 ) {
+		$parent = get_term( (int) $term->parent, 'product_cat' );
+		if ( ! $parent instanceof WP_Term ) {
+			break;
+		}
+		$term = $parent;
+		++$guard;
 	}
 
-	return array(
-		'siblings' => $siblings,
-		'children' => os_product_cat_children( (int) $term->term_id, $visibility ),
+	return $term;
+}
+
+/**
+ * Родители текущей рубрики: их нужно раскрыть, чтобы текущая была видна.
+ *
+ * @param WP_Term|null $term Текущая рубрика.
+ * @return array<int, int>
+ */
+function os_product_cat_nav_open_ids( $term ) {
+	return os_product_cat_nav_ancestor_ids( $term );
+}
+
+/**
+ * Цепочка родителей текущей рубрики, без самой текущей.
+ *
+ * @param WP_Term|null $term Текущая рубрика.
+ * @return array<int, int>
+ */
+function os_product_cat_nav_ancestor_ids( $term ) {
+	$ancestor_ids = array();
+	if ( ! $term instanceof WP_Term ) {
+		return $ancestor_ids;
+	}
+
+	$guard     = 0;
+	$parent_id = (int) $term->parent;
+
+	while ( $parent_id > 0 && $guard < 8 ) {
+		$ancestor_ids[] = $parent_id;
+		$parent         = get_term( $parent_id, 'product_cat' );
+		if ( ! $parent instanceof WP_Term ) {
+			break;
+		}
+		$parent_id = (int) $parent->parent;
+		++$guard;
+	}
+
+	return $ancestor_ids;
+}
+
+/**
+ * Карта дочерних рубрик: parent_id => список терминов.
+ *
+ * @return array<int, array<int, WP_Term>>
+ */
+function os_product_cat_children_map() {
+	$map   = array();
+	$terms = os_product_categories(
+		array(
+			'include_hidden_in_grid' => true,
+		)
 	);
+
+	foreach ( $terms as $term ) {
+		$parent_id         = (int) $term->parent;
+		$map[ $parent_id ] = isset( $map[ $parent_id ] ) ? $map[ $parent_id ] : array();
+		$map[ $parent_id ][] = $term;
+	}
+
+	return $map;
 }
 
 /**
@@ -286,63 +405,107 @@ function os_product_cat_count_label( $count ) {
 }
 
 /**
- * Миниатюра рубрики для чипа навигации.
+ * Одна ветка компактного дерева рубрик.
  *
- * Берёт только thumbnail_id термина. Если картинки нет, возвращает пустую строку.
- *
- * @param WP_Term $term Рубрика.
- * @return string
+ * @param WP_Term                         $item         Рубрика.
+ * @param int                             $current_id   ID текущей рубрики.
+ * @param array<int, array<int, WP_Term>> $map          Дочерние рубрики.
+ * @param array<int, int>                 $open_ids     Раскрытые родители.
+ * @param array<int, int>                 $ancestor_ids Родительская цепочка.
+ * @param int                             $level        Уровень, с нуля.
  */
-function os_product_cat_nav_thumb_url( $term ) {
-	if ( ! $term instanceof WP_Term ) {
-		return '';
-	}
-
-	$thumbnail_id = (int) get_term_meta( $term->term_id, 'thumbnail_id', true );
-	if ( ! $thumbnail_id ) {
-		return '';
-	}
-
-	$url = wp_get_attachment_image_url( $thumbnail_id, 'thumbnail' );
-	return $url ? $url : '';
-}
-
-/**
- * Чип рубрики: фото или плейсхолдер и название.
- *
- * @param WP_Term $item       Рубрика чипа.
- * @param int     $current_id ID текущей рубрики.
- * @param bool    $show_count Показывать число товаров.
- */
-function os_product_cat_nav_chip( $item, $current_id, $show_count = false ) {
+function os_render_product_cat_nav_branch( $item, $current_id, $map, $open_ids, $ancestor_ids, $level = 0 ) {
 	$link = get_term_link( $item );
 	if ( is_wp_error( $link ) ) {
 		return;
 	}
+	if ( function_exists( 'os_catalog_filter_url' ) ) {
+		$link = os_catalog_filter_url( $link );
+	}
 
-	$is_current = (int) $item->term_id === (int) $current_id;
-	$thumb_url  = os_product_cat_nav_thumb_url( $item );
-	$letter     = function_exists( 'mb_substr' ) ? mb_substr( $item->name, 0, 1 ) : substr( $item->name, 0, 1 );
+	$term_id     = (int) $item->term_id;
+	$children    = isset( $map[ $term_id ] ) ? $map[ $term_id ] : array();
+	$is_current  = $term_id === (int) $current_id;
+	$is_ancestor = in_array( $term_id, $ancestor_ids, true );
+	$is_open     = $children && in_array( $term_id, $open_ids, true );
+	$name_key    = function_exists( 'mb_strtolower' ) ? mb_strtolower( $item->name ) : strtolower( $item->name );
+	$link_class  = 'cat-tree__link';
+	if ( $is_current ) {
+		$link_class .= ' is-active';
+	} elseif ( $is_ancestor ) {
+		$link_class .= ' is-ancestor';
+	}
 	?>
-	<a
-		href="<?php echo esc_url( $link ); ?>"
-		class="cat-nav__chip<?php echo $is_current ? ' is-active' : ''; ?>"
-		<?php echo $is_current ? ' aria-current="page"' : ''; ?>
+	<li
+		class="cat-tree__item<?php echo $children ? ' has-children' : ''; ?><?php echo $is_open ? ' is-open' : ''; ?>"
+		data-cat-tree-item
+		data-cat-name="<?php echo esc_attr( $name_key ); ?>"
+		<?php echo $is_current ? ' data-cat-current' : ''; ?>
+		<?php echo $is_ancestor ? ' data-cat-ancestor' : ''; ?>
 	>
-		<span class="cat-nav__media">
-			<?php if ( $thumb_url ) : ?>
-				<img src="<?php echo esc_url( $thumb_url ); ?>" alt="" width="44" height="44">
+		<div class="cat-tree__row">
+			<?php if ( $children ) : ?>
+				<button
+					class="cat-tree__toggle"
+					type="button"
+					data-cat-tree-toggle
+					aria-expanded="<?php echo $is_open ? 'true' : 'false'; ?>"
+				>
+					<span class="sr-only"><?php echo esc_html( sprintf( __( 'Показать подрубрики: %s', 'os' ), $item->name ) ); ?></span>
+				</button>
 			<?php else : ?>
-				<span class="cat-nav__placeholder" aria-hidden="true"><?php echo esc_html( $letter ); ?></span>
+				<span class="cat-tree__spacer" aria-hidden="true"></span>
 			<?php endif; ?>
-		</span>
-		<span class="cat-nav__text">
-			<span class="cat-nav__name"><?php echo esc_html( $item->name ); ?></span>
-			<?php if ( $show_count ) : ?>
+			<a
+				href="<?php echo esc_url( $link ); ?>"
+				class="<?php echo esc_attr( $link_class ); ?>"
+				<?php echo $is_current ? ' aria-current="page"' : ''; ?>
+			>
+				<span class="cat-tree__name"><?php echo esc_html( $item->name ); ?></span>
 				<small><?php echo esc_html( os_product_cat_count_label( (int) $item->count ) ); ?></small>
-			<?php endif; ?>
-		</span>
-	</a>
+			</a>
+		</div>
+		<?php if ( $children ) : ?>
+			<ul class="cat-tree__list" data-cat-tree-children<?php echo $is_open ? '' : ' hidden'; ?>>
+				<?php foreach ( $children as $child ) : ?>
+					<?php os_render_product_cat_nav_branch( $child, $current_id, $map, $open_ids, $ancestor_ids, $level + 1 ); ?>
+				<?php endforeach; ?>
+			</ul>
+		<?php endif; ?>
+	</li>
+	<?php
+}
+
+/**
+ * Компактное дерево рубрик с поиском.
+ *
+ * @param array<int, WP_Term> $roots        Корни дерева.
+ * @param int                 $current_id   ID текущей рубрики.
+ * @param array<int, int>     $open_ids     Раскрытые родители.
+ * @param array<int, int>     $ancestor_ids Родительская цепочка.
+ */
+function os_render_product_cat_nav_tree( $roots, $current_id, $open_ids = array(), $ancestor_ids = array() ) {
+	if ( ! $roots ) {
+		return;
+	}
+
+	$map = os_product_cat_children_map();
+	?>
+	<div class="cat-tree" data-cat-tree>
+		<input
+			class="cat-tree__search"
+			type="search"
+			data-cat-tree-search
+			placeholder="<?php esc_attr_e( 'Найти рубрику', 'os' ); ?>"
+			aria-label="<?php esc_attr_e( 'Найти рубрику', 'os' ); ?>"
+		>
+		<ul class="cat-tree__list cat-tree__list--root">
+			<?php foreach ( $roots as $root ) : ?>
+				<?php os_render_product_cat_nav_branch( $root, $current_id, $map, $open_ids, $ancestor_ids, 0 ); ?>
+			<?php endforeach; ?>
+		</ul>
+		<p class="cat-tree__empty" data-cat-tree-empty hidden><?php esc_html_e( 'Такой рубрики нет.', 'os' ); ?></p>
+	</div>
 	<?php
 }
 
@@ -923,9 +1086,13 @@ function os_compact_price_number( $amount ) {
  * @return string
  */
 function os_card_price_amount_html( $amount ) {
+	if ( os_price_is_empty( $amount ) ) {
+		return '<span class="os-price-request">' . esc_html( os_price_on_request_label() ) . '</span>';
+	}
+
 	$currency = get_woocommerce_currency_symbol();
 
-	return '<span class="woocommerce-Price-amount amount"><bdi>' . esc_html( os_compact_price_number( $amount ) ) . ' <span class="woocommerce-Price-currencySymbol" translate="no">' . esc_html( $currency ) . '</span></bdi></span>';
+	return '<span class="woocommerce-Price-amount amount"><bdi>' . esc_html( os_compact_price_number( $amount ) ) . '&nbsp;<span class="woocommerce-Price-currencySymbol" translate="no">' . esc_html( $currency ) . '</span></bdi></span>';
 }
 
 /**
@@ -1035,6 +1202,10 @@ function os_product_card_price_html( $product ) {
 		}
 	}
 
+	if ( os_price_is_empty( $display_price ) ) {
+		return '<span class="price">' . os_format_price_html( $display_price ) . '</span>';
+	}
+
 	return '<span class="price">' . os_card_price_amount_html( $display_price ) . '</span>';
 }
 
@@ -1092,40 +1263,87 @@ function os_search_products_only( $query ) {
 add_action( 'pre_get_posts', 'os_search_products_only' );
 
 /**
- * Ищет товары ещё и по артикулу WooCommerce.
+ * Поиск из шапки не уводит на карточку, даже если найден один товар.
+ *
+ * @return bool
+ */
+function os_keep_single_search_result_page() {
+	return false;
+}
+add_filter( 'woocommerce_redirect_single_search_result', 'os_keep_single_search_result_page' );
+
+/**
+ * Ищет товары по части названия, описания или артикула.
+ *
+ * Каждое слово запроса должно встретиться хотя бы в одном из этих полей.
+ * Регистр не важен, совпадение частичное.
  *
  * @param string   $search SQL поиска.
  * @param WP_Query $query  Запрос.
  * @return string
  */
-function os_search_product_sku( $search, $query ) {
+function os_search_product_fields( $search, $query ) {
 	global $wpdb;
 
-	if ( is_admin() || ! $query->is_main_query() || ! $query->is_search() ) {
+	if ( is_admin() ) {
 		return $search;
 	}
 
 	$term = $query->get( 's' );
-	if ( ! is_string( $term ) || '' === $term ) {
+	if ( ! is_string( $term ) ) {
 		return $search;
 	}
 
-	$like    = '%' . $wpdb->esc_like( $term ) . '%';
-	$sku_sql = $wpdb->prepare(
-		"{$wpdb->posts}.ID IN (SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = '_sku' AND meta_value LIKE %s)",
-		$like
-	);
-
-	if ( $search ) {
-		$inner  = preg_replace( '/^\s*AND\s*/', '', $search );
-		$search = ' AND ( ' . $inner . ' OR (' . $sku_sql . ') )';
-	} else {
-		$search = ' AND ( ' . $sku_sql . ' )';
+	$term = trim( $term );
+	if ( '' === $term ) {
+		return $search;
 	}
 
-	return $search;
+	$post_type        = $query->get( 'post_type' );
+	$is_product_query = ( 'product' === $post_type )
+		|| ( is_array( $post_type ) && in_array( 'product', $post_type, true ) )
+		|| $query->is_search()
+		|| $query->is_post_type_archive( 'product' )
+		|| $query->is_tax( get_object_taxonomies( 'product' ) );
+
+	if ( ! $is_product_query ) {
+		return $search;
+	}
+
+	$tokens  = preg_split( '/\s+/u', $term );
+	$clauses = array();
+
+	foreach ( (array) $tokens as $token ) {
+		$token = trim( (string) $token );
+		if ( '' === $token ) {
+			continue;
+		}
+
+		$like      = '%' . $wpdb->esc_like( $token ) . '%';
+		$clauses[] = $wpdb->prepare(
+			"(
+				LOWER({$wpdb->posts}.post_title) LIKE LOWER(%s)
+				OR LOWER({$wpdb->posts}.post_excerpt) LIKE LOWER(%s)
+				OR LOWER({$wpdb->posts}.post_content) LIKE LOWER(%s)
+				OR {$wpdb->posts}.ID IN (
+					SELECT post_id FROM {$wpdb->postmeta}
+					WHERE meta_key = '_sku' AND LOWER(meta_value) LIKE LOWER(%s)
+				)
+			)",
+			$like,
+			$like,
+			$like,
+			$like
+		);
+	}
+
+	if ( ! $clauses ) {
+		return $search;
+	}
+
+	return ' AND (' . implode( ' AND ', $clauses ) . ') ';
 }
-add_filter( 'posts_search', 'os_search_product_sku', 20, 2 );
+add_filter( 'posts_search', 'os_search_product_fields', 20, 2 );
 
 /**
  * Текущий поисковый запрос каталога без крайних пробелов.
@@ -1133,7 +1351,16 @@ add_filter( 'posts_search', 'os_search_product_sku', 20, 2 );
  * @return string
  */
 function os_catalog_search_query() {
-	return trim( (string) get_search_query() );
+	$query = trim( (string) get_search_query() );
+	if ( '' !== $query ) {
+		return $query;
+	}
+
+	if ( isset( $_GET['s'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		return trim( sanitize_text_field( wp_unslash( $_GET['s'] ) ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+	}
+
+	return '';
 }
 
 /**
@@ -1179,6 +1406,15 @@ add_action( 'template_redirect', 'os_redirect_empty_product_search', 3 );
  * @return string
  */
 function os_search_page_title( $title ) {
+	if ( function_exists( 'is_product_taxonomy' ) && is_product_taxonomy() ) {
+		$term = get_queried_object();
+		if ( $term instanceof WP_Term && 'product_cat' === $term->taxonomy ) {
+			return $term->name;
+		}
+
+		return $title;
+	}
+
 	if ( ! is_search() ) {
 		return $title;
 	}
@@ -1207,6 +1443,10 @@ function os_search_breadcrumb( $crumbs ) {
 		return $crumbs;
 	}
 
+	if ( function_exists( 'is_product_taxonomy' ) && is_product_taxonomy() ) {
+		return $crumbs;
+	}
+
 	$last = count( $crumbs ) - 1;
 	$query = os_catalog_search_query();
 	$crumbs[ $last ][0] = '' === $query
@@ -1220,6 +1460,39 @@ function os_search_breadcrumb( $crumbs ) {
 	return $crumbs;
 }
 add_filter( 'woocommerce_get_breadcrumb', 'os_search_breadcrumb' );
+
+/**
+ * Подсвечивает совпадение с поисковым запросом в тексте выдачи.
+ *
+ * @param string $text Исходный текст.
+ * @return string
+ */
+function os_search_highlight( $text ) {
+	$text  = (string) $text;
+	$query = os_catalog_search_query();
+	if ( '' === $query ) {
+		return esc_html( $text );
+	}
+
+	$escaped = esc_html( $text );
+	$tokens  = preg_split( '/\s+/u', $query );
+	$marked  = $escaped;
+
+	foreach ( (array) $tokens as $token ) {
+		$token = trim( (string) $token );
+		if ( '' === $token ) {
+			continue;
+		}
+
+		$pattern = '/' . preg_quote( esc_html( $token ), '/' ) . '/iu';
+		$next    = preg_replace( $pattern, '<mark>$0</mark>', $marked );
+		if ( is_string( $next ) ) {
+			$marked = $next;
+		}
+	}
+
+	return $marked;
+}
 
 /**
  * Крестик сброса поиска, если запрос уже выполнен.
@@ -1645,21 +1918,16 @@ function os_product_analog_same_type( $product, $analog ) {
 }
 
 /**
- * Совпадает ли применяемость аналога с текущей машиной или с машинами товара.
+ * Совпадает ли применяемость аналога с машинами текущего товара.
  *
- * Если машина выбрана, оба товара должны к ней подходить. Если машины нет,
- * у товаров должна быть хотя бы одна общая машина с совместимыми параметрами.
+ * Выбранная в фильтре машина на блок аналогов не влияет: сравниваются
+ * только применяемости двух товаров.
  *
  * @param WC_Product $product Товар.
  * @param WC_Product $analog  Кандидат.
  * @return bool
  */
 function os_product_analog_fitment_matches( $product, $analog ) {
-	$vehicle = function_exists( 'os_current_vehicle' ) ? os_current_vehicle() : null;
-	if ( $vehicle ) {
-		return os_product_fits_vehicle( $product, $vehicle ) && os_product_fits_vehicle( $analog, $vehicle );
-	}
-
 	return os_product_analogs_share_vehicle( $product, $analog );
 }
 
@@ -1698,10 +1966,14 @@ function os_product_analogs( $product, $limit = 0, $offset = 0 ) {
 		$ids = array_slice( $ids, max( 0, (int) $offset ), (int) $limit );
 	}
 
+	if ( $ids ) {
+		_prime_post_caches( $ids, true, true );
+	}
+
 	$analogs = array();
 	foreach ( $ids as $analog_id ) {
 		$analog = wc_get_product( $analog_id );
-		if ( $analog instanceof WC_Product && $analog->is_visible() && os_product_analog_matches( $product, $analog ) && os_product_analog_fitment_matches( $product, $analog ) ) {
+		if ( $analog instanceof WC_Product && $analog->is_visible() ) {
 			$analogs[] = $analog;
 		}
 	}
@@ -1728,6 +2000,201 @@ function os_analog_ajax_limit() {
 }
 
 /**
+ * Версия кэша каталога: аналоги и подбор по машине.
+ *
+ * @return string
+ */
+function os_catalog_cache_version() {
+	return (string) get_option( 'os_catalog_cache_ver', '1' );
+}
+
+/**
+ * Сбрасывает кэш аналогов и подбора после изменения товара.
+ */
+function os_bump_catalog_cache() {
+	update_option( 'os_catalog_cache_ver', (string) time(), false );
+}
+add_action( 'save_post_product', 'os_bump_catalog_cache' );
+add_action( 'deleted_post', 'os_bump_catalog_cache' );
+
+/**
+ * Кандидаты в аналоги: тот же тип детали или рубрика, плюс пересечение применяемости.
+ *
+ * @param WC_Product $product Товар.
+ * @return array<int, int>
+ */
+function os_product_analog_candidate_ids( $product ) {
+	$exclude_ids = array( $product->get_id() );
+	if ( $product->is_type( 'grouped' ) ) {
+		$exclude_ids = array_merge( $exclude_ids, array_map( 'intval', $product->get_children() ) );
+	}
+
+	$args = array(
+		'post_type'              => 'product',
+		'post_status'            => 'publish',
+		'posts_per_page'         => -1,
+		'post__not_in'           => $exclude_ids,
+		'fields'                 => 'ids',
+		'no_found_rows'          => true,
+		'update_post_meta_cache' => true,
+		'update_post_term_cache' => true,
+	);
+
+	$kind_values = array();
+	$raw_kind    = (string) $product->get_meta( '_os_part_kind' );
+	if ( '' !== $raw_kind ) {
+		$kind_values[] = $raw_kind;
+		$kind_values[] = sanitize_title( $raw_kind );
+		$kind_values[] = rawurldecode( $raw_kind );
+	}
+	foreach ( os_product_analog_kinds( $product ) as $kind ) {
+		$kind_values[] = $kind;
+		$kind_values[] = rawurldecode( $kind );
+	}
+	$kind_values = array_values( array_unique( array_filter( $kind_values ) ) );
+
+	$meta_query = array( 'relation' => 'AND' );
+	if ( $kind_values ) {
+		$meta_query[] = array(
+			'relation' => 'OR',
+			array(
+				'key'     => '_os_part_kind',
+				'value'   => $kind_values,
+				'compare' => 'IN',
+			),
+			array(
+				'key'     => '_os_part_kind',
+				'compare' => 'NOT EXISTS',
+			),
+			array(
+				'key'     => '_os_part_kind',
+				'value'   => '',
+				'compare' => '=',
+			),
+		);
+	} else {
+		$cat_id = os_product_deepest_cat_id( $product->get_id() );
+		if ( $cat_id ) {
+			$args['tax_query'] = array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
+				array(
+					'taxonomy' => 'product_cat',
+					'field'    => 'term_id',
+					'terms'    => array( $cat_id ),
+				),
+			);
+		}
+	}
+
+	$table_ready = function_exists( 'os_fitment_table_in_use' ) && os_fitment_table_in_use();
+	if ( $table_ready ) {
+		$related_ids = os_fitment_table_related_product_ids( $product );
+		$has_fitment = function_exists( 'os_product_fitment' ) && os_product_fitment( $product );
+		if ( $has_fitment ) {
+			if ( ! $related_ids ) {
+				return array();
+			}
+			$args['post__in'] = $related_ids;
+		}
+	} else {
+		$fitment_query = os_product_analog_fitment_meta_query( $product );
+		if ( $fitment_query ) {
+			$meta_query[] = $fitment_query;
+		}
+	}
+
+	if ( count( $meta_query ) > 1 ) {
+		$args['meta_query'] = $meta_query; // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+	}
+
+	$query = new WP_Query( $args );
+
+	return array_map( 'intval', $query->posts );
+}
+
+/**
+ * Meta_query по применяемости для кандидатов в аналоги.
+ *
+ * @param WC_Product $product Товар.
+ * @return array<string, mixed>|null
+ */
+function os_product_analog_fitment_meta_query( $product ) {
+	$rows = os_product_fitment( $product );
+	if ( ! $rows ) {
+		return null;
+	}
+
+	$clauses = array( 'relation' => 'OR' );
+	foreach ( os_product_fitment_vehicle_ids( $product ) as $vehicle_id ) {
+		$clauses[] = array(
+			'key'     => '_os_fitment',
+			'value'   => '"vehicle_id":' . (int) $vehicle_id,
+			'compare' => 'LIKE',
+		);
+	}
+	foreach ( $rows as $row ) {
+		if ( empty( $row['make'] ) || empty( $row['model'] ) ) {
+			continue;
+		}
+		$clauses[] = array(
+			'relation' => 'AND',
+			array(
+				'key'     => '_os_fitment',
+				'value'   => '"make":"' . $row['make'] . '"',
+				'compare' => 'LIKE',
+			),
+			array(
+				'key'     => '_os_fitment',
+				'value'   => '"model":"' . $row['model'] . '"',
+				'compare' => 'LIKE',
+			),
+		);
+	}
+
+	return count( $clauses ) > 1 ? $clauses : null;
+}
+
+/**
+ * Meta_query товаров, у которых в применяемости есть выбранная машина.
+ *
+ * @param array<string, string> $vehicle Автомобиль.
+ * @return array<string, mixed>|null
+ */
+function os_fitment_vehicle_meta_query( $vehicle ) {
+	if ( ! is_array( $vehicle ) ) {
+		return null;
+	}
+
+	$vehicle_id = isset( $vehicle['vehicle_id'] ) ? absint( $vehicle['vehicle_id'] ) : 0;
+	if ( $vehicle_id ) {
+		return array(
+			'key'     => '_os_fitment',
+			'value'   => '"vehicle_id":' . $vehicle_id,
+			'compare' => 'LIKE',
+		);
+	}
+
+	$make  = isset( $vehicle['make'] ) ? (string) $vehicle['make'] : '';
+	$model = isset( $vehicle['model'] ) ? (string) $vehicle['model'] : '';
+	if ( '' === $make || '' === $model ) {
+		return null;
+	}
+
+	return array(
+		'relation' => 'AND',
+		array(
+			'key'     => '_os_fitment',
+			'value'   => '"make":"' . $make . '"',
+			'compare' => 'LIKE',
+		),
+		array(
+			'key'     => '_os_fitment',
+			'value'   => '"model":"' . $model . '"',
+			'compare' => 'LIKE',
+		),
+	);
+}
+
+/**
  * Id всех подходящих аналогов товара.
  *
  * @param WC_Product $product Товар.
@@ -1738,23 +2205,27 @@ function os_product_analog_ids( $product ) {
 		return array();
 	}
 
-	$brand_key   = os_product_brand_key( $product );
-	$exclude_ids = array( $product->get_id() );
-	if ( $product->is_type( 'grouped' ) ) {
-		$exclude_ids = array_merge( $exclude_ids, array_map( 'intval', $product->get_children() ) );
+	static $runtime = array();
+
+	$cache_key = 'os_analog_ids_' . md5( os_catalog_cache_version() . '|' . $product->get_id() );
+	if ( isset( $runtime[ $cache_key ] ) ) {
+		return $runtime[ $cache_key ];
 	}
 
-	$query = new WP_Query(
-		array(
-			'post_type'      => 'product',
-			'post_status'    => 'publish',
-			'posts_per_page' => -1,
-			'post__not_in'   => $exclude_ids,
-			'fields'         => 'ids',
-		)
-	);
+	$cached = get_transient( $cache_key );
+	if ( is_array( $cached ) ) {
+		$runtime[ $cache_key ] = $cached;
+		return $cached;
+	}
+
+	$brand_key     = os_product_brand_key( $product );
+	$candidate_ids = os_product_analog_candidate_ids( $product );
+	if ( $candidate_ids ) {
+		_prime_post_caches( $candidate_ids, true, true );
+	}
+
 	$ids = array();
-	foreach ( $query->posts as $analog_id ) {
+	foreach ( $candidate_ids as $analog_id ) {
 		$analog = wc_get_product( $analog_id );
 		if ( ! $analog instanceof WC_Product || ! $analog->is_visible() ) {
 			continue;
@@ -1772,7 +2243,11 @@ function os_product_analog_ids( $product ) {
 		$ids[] = (int) $analog_id;
 	}
 
-	return array_values( array_unique( $ids ) );
+	$ids                   = array_values( array_unique( $ids ) );
+	$runtime[ $cache_key ] = $ids;
+	set_transient( $cache_key, $ids, HOUR_IN_SECONDS );
+
+	return $ids;
 }
 
 /**
@@ -1813,7 +2288,7 @@ function os_analog_card_html( $analog ) {
 			<p class="part-row__eta"><?php echo $analog_stock ? esc_html__( 'сегодня со склада', 'os' ) : esc_html__( 'поставка 2–3 дня', 'os' ); ?></p>
 		</div>
 		<div class="part-row__buy">
-			<strong><?php echo wp_kses_post( wc_price( $analog->get_price() ) ); ?></strong>
+			<strong><?php echo wp_kses_post( os_format_price_html( $analog->get_price() ) ); ?></strong>
 			<button class="btn btn--small" type="button" data-add-cart="<?php echo esc_attr( (string) $analog->get_id() ); ?>" <?php disabled( ! $analog_buy ); ?>>
 				<?php esc_html_e( 'В корзину', 'os' ); ?>
 			</button>

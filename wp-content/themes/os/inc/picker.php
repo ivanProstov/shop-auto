@@ -336,6 +336,9 @@ function os_picker_vehicle_params_row( $vehicle ) {
 /**
  * Подходит ли товар к выбранной машине с учётом поколения, года и параметров.
  *
+ * Марка и модель обязательны. Двигатель, объём и коробка учитываются
+ * только если они переданы в запросе.
+ *
  * @param WC_Product                 $product Товар.
  * @param array<string, string>|null $vehicle Автомобиль.
  * @return bool
@@ -369,14 +372,35 @@ function os_picker_matching_product_ids( $vehicle ) {
 		return $cache[ $key ];
 	}
 
-	$ids = get_posts(
-		array(
-			'post_type'      => 'product',
-			'post_status'    => 'publish',
-			'posts_per_page' => -1,
-			'fields'         => 'ids',
-		)
-	);
+	$transient_key = 'os_picker_ids_' . md5( ( function_exists( 'os_catalog_cache_version' ) ? os_catalog_cache_version() : '1' ) . '|' . $key );
+	$cached        = get_transient( $transient_key );
+	if ( is_array( $cached ) ) {
+		$cache[ $key ] = $cached;
+		return $cached;
+	}
+
+	$ids = array();
+	if ( function_exists( 'os_fitment_table_in_use' ) && os_fitment_table_in_use() ) {
+		$ids = os_fitment_table_product_ids_for_vehicle( $vehicle );
+	} else {
+		$query_args = array(
+			'post_type'              => 'product',
+			'post_status'            => 'publish',
+			'posts_per_page'         => -1,
+			'fields'                 => 'ids',
+			'no_found_rows'          => true,
+			'update_post_meta_cache' => true,
+			'update_post_term_cache' => false,
+		);
+		$fitment_query = function_exists( 'os_fitment_vehicle_meta_query' ) ? os_fitment_vehicle_meta_query( $vehicle ) : null;
+		if ( $fitment_query ) {
+			$query_args['meta_query'] = array( $fitment_query ); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+		}
+		$ids = get_posts( $query_args );
+	}
+	if ( $ids ) {
+		_prime_post_caches( $ids, true, true );
+	}
 
 	$matched = array();
 	foreach ( $ids as $product_id ) {
@@ -386,8 +410,11 @@ function os_picker_matching_product_ids( $vehicle ) {
 		}
 	}
 
-	$cache[ $key ] = $matched ? $matched : array( 0 );
-	return $cache[ $key ];
+	$matched       = $matched ? $matched : array( 0 );
+	$cache[ $key ] = $matched;
+	set_transient( $transient_key, $matched, HOUR_IN_SECONDS );
+
+	return $matched;
 }
 
 /**
@@ -400,14 +427,13 @@ function os_picker_fitment_options( $vehicle ) {
 	$engines       = array();
 	$volumes       = array();
 	$transmissions = array();
-	$ids           = get_posts(
-		array(
-			'post_type'      => 'product',
-			'post_status'    => 'publish',
-			'posts_per_page' => -1,
-			'fields'         => 'ids',
-		)
-	);
+	$ids = os_picker_matching_product_ids( $vehicle );
+	if ( array( 0 ) === $ids ) {
+		$ids = array();
+	}
+	if ( $ids ) {
+		_prime_post_caches( $ids, true, true );
+	}
 
 	foreach ( $ids as $product_id ) {
 		$product = wc_get_product( $product_id );

@@ -10,6 +10,55 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
+ * Похоже ли значение на процентную запись UTF-8.
+ *
+ * @param string $value Строка.
+ * @return bool
+ */
+function os_part_kind_is_encoded( $value ) {
+	return (bool) preg_match( '/%[0-9a-f]{2}/i', (string) $value );
+}
+
+/**
+ * Человекочитаемая подпись типа детали.
+ *
+ * @param string $code Код типа.
+ * @return string
+ */
+function os_part_kind_human_label( $code ) {
+	$code = sanitize_title( (string) $code );
+	if ( '' === $code ) {
+		return '';
+	}
+
+	$defaults = os_part_kind_default_choices();
+	if ( isset( $defaults[ $code ] ) ) {
+		return $defaults[ $code ];
+	}
+
+	$term = get_term_by( 'slug', $code, 'product_cat' );
+	if ( $term && ! is_wp_error( $term ) && '' !== (string) $term->name ) {
+		return (string) $term->name;
+	}
+
+	$decoded = rawurldecode( $code );
+	$decoded = str_replace( '-', ' ', $decoded );
+
+	return $decoded;
+}
+
+/**
+ * Код типа для показа в админке: процентную запись раскрываем в кириллицу.
+ *
+ * @param string $code Код типа.
+ * @return string
+ */
+function os_part_kind_display_code( $code ) {
+	$code = (string) $code;
+	return os_part_kind_is_encoded( $code ) ? rawurldecode( $code ) : $code;
+}
+
+/**
  * Стартовый список типов, пока справочник ещё не сохранён.
  *
  * @return array<string, string>
@@ -40,19 +89,12 @@ function os_part_kind_default_choices() {
  * @return array<int, string>
  */
 function os_part_kind_stored_codes() {
-	$ids = get_posts(
-		array(
-			'post_type'      => 'product',
-			'post_status'    => 'any',
-			'posts_per_page' => -1,
-			'fields'         => 'ids',
-			'meta_key'       => '_os_part_kind', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
-		)
-	);
+	global $wpdb;
 
-	$codes = array();
-	foreach ( $ids as $product_id ) {
-		$kind = sanitize_title( (string) get_post_meta( $product_id, '_os_part_kind', true ) );
+	$values = $wpdb->get_col( "SELECT DISTINCT meta_value FROM {$wpdb->postmeta} WHERE meta_key = '_os_part_kind' AND meta_value <> ''" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+	$codes  = array();
+	foreach ( (array) $values as $value ) {
+		$kind = sanitize_title( (string) $value );
 		if ( '' !== $kind ) {
 			$codes[] = $kind;
 		}
@@ -100,19 +142,23 @@ function os_part_kind_save_catalog( $catalog ) {
  * @return array<string, string>
  */
 function os_part_kind_catalog() {
-	$stored = get_option( 'os_part_kinds', null );
-	if ( null === $stored ) {
-		$catalog = os_part_kind_default_choices();
-		foreach ( os_part_kind_stored_codes() as $code ) {
-			if ( ! isset( $catalog[ $code ] ) ) {
-				$catalog[ $code ] = $code;
-			}
+	$stored  = get_option( 'os_part_kinds', null );
+	$catalog = null === $stored ? os_part_kind_default_choices() : os_part_kind_normalize_catalog( $stored );
+	$changed = null === $stored;
+
+	foreach ( os_part_kind_stored_codes() as $code ) {
+		$label = isset( $catalog[ $code ] ) ? (string) $catalog[ $code ] : '';
+		if ( '' === $label || $label === $code || os_part_kind_is_encoded( $label ) ) {
+			$catalog[ $code ] = os_part_kind_human_label( $code );
+			$changed          = true;
 		}
-		os_part_kind_save_catalog( $catalog );
-		return $catalog;
 	}
 
-	return os_part_kind_normalize_catalog( $stored );
+	if ( $changed ) {
+		os_part_kind_save_catalog( $catalog );
+	}
+
+	return $catalog;
 }
 
 /**
@@ -136,18 +182,34 @@ function os_part_kind_product_count( $code ) {
 		return 0;
 	}
 
-	$ids = get_posts(
-		array(
-			'post_type'      => 'product',
-			'post_status'    => 'any',
-			'posts_per_page' => -1,
-			'fields'         => 'ids',
-			'meta_key'       => '_os_part_kind', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
-			'meta_value'     => $code, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
-		)
-	);
+	$counts = os_part_kind_product_counts();
 
-	return count( $ids );
+	return isset( $counts[ $code ] ) ? (int) $counts[ $code ] : 0;
+}
+
+/**
+ * Сколько товаров у каждого кода типа.
+ *
+ * @return array<string, int>
+ */
+function os_part_kind_product_counts() {
+	static $counts = null;
+	if ( null !== $counts ) {
+		return $counts;
+	}
+
+	global $wpdb;
+	$rows   = $wpdb->get_results( "SELECT meta_value, COUNT(*) AS total FROM {$wpdb->postmeta} WHERE meta_key = '_os_part_kind' GROUP BY meta_value" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+	$counts = array();
+	foreach ( (array) $rows as $row ) {
+		$code = sanitize_title( (string) $row->meta_value );
+		if ( '' === $code ) {
+			continue;
+		}
+		$counts[ $code ] = isset( $counts[ $code ] ) ? $counts[ $code ] + (int) $row->total : (int) $row->total;
+	}
+
+	return $counts;
 }
 
 /**
@@ -166,11 +228,13 @@ function os_part_kind_replace_code( $from, $to ) {
 		return 0;
 	}
 
-	$updated = $wpdb->query(
+	$from_decoded = rawurldecode( $from );
+	$updated      = $wpdb->query(
 		$wpdb->prepare(
-			"UPDATE {$wpdb->postmeta} SET meta_value = %s WHERE meta_key = '_os_part_kind' AND meta_value = %s",
+			"UPDATE {$wpdb->postmeta} SET meta_value = %s WHERE meta_key = '_os_part_kind' AND (meta_value = %s OR meta_value = %s)",
 			$to,
-			$from
+			$from,
+			$from_decoded
 		)
 	);
 
@@ -348,7 +412,7 @@ function os_part_kind_admin_page() {
 								</form>
 							</td>
 						<?php else : ?>
-							<td><code><?php echo esc_html( $code ); ?></code></td>
+							<td><code><?php echo esc_html( os_part_kind_display_code( $code ) ); ?></code></td>
 							<td><?php echo esc_html( $label ); ?></td>
 							<td><?php echo esc_html( (string) os_part_kind_product_count( $code ) ); ?></td>
 							<td>
@@ -380,10 +444,12 @@ function os_part_kind_admin_field() {
 	$choices = os_part_kind_choices();
 	$options = array( '' => __( 'Не задан, определить по названию', 'os' ) );
 	foreach ( $choices as $kind => $label ) {
-		$options[ $kind ] = $label . ' (' . $kind . ')';
+		$shown            = '' !== $label ? $label : os_part_kind_human_label( $kind );
+		$display_code     = os_part_kind_display_code( $kind );
+		$options[ $kind ] = os_part_kind_is_encoded( $kind ) ? $shown : $shown . ' (' . $display_code . ')';
 	}
 	if ( '' !== $current && ! isset( $options[ $current ] ) ) {
-		$options[ $current ] = $current;
+		$options[ $current ] = os_part_kind_human_label( $current );
 	}
 
 	wp_nonce_field( 'os_part_kind_save', 'os_part_kind_nonce' );
@@ -419,7 +485,7 @@ function os_part_kind_admin_save( $product_id ) {
 		return;
 	}
 
-	if ( ! isset( $choices[ $kind ] ) ) {
+	if ( ! isset( $choices[ $kind ] ) && $kind !== sanitize_title( (string) get_post_meta( $product_id, '_os_part_kind', true ) ) ) {
 		return;
 	}
 

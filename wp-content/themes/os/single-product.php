@@ -52,11 +52,11 @@ get_header();
 		$details     = $product->get_description();
 		$fitment     = os_product_fitment( $product );
 		$fit_state   = os_product_fit_state( $product );
-		$analog_ids    = os_product_analog_ids( $product );
-		$analog_total  = count( $analog_ids );
-		$analog_limit  = os_analog_preview_limit();
-		$analogs       = os_product_analogs( $product, $analog_limit, 0 );
-		$analog_shown  = count( $analogs );
+		$analog_ids   = os_product_analog_ids( $product );
+		$analog_total = count( $analog_ids );
+		$analog_limit = os_analog_preview_limit();
+		$analogs      = os_product_analogs( $product, $analog_limit, 0 );
+		$analog_shown = count( $analogs );
 		$shop_url    = os_shop_url();
 		?>
 		<article class="sku-sheet" itemscope itemtype="https://schema.org/Product">

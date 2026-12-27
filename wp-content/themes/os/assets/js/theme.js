@@ -8,6 +8,7 @@
   var finder = document.querySelector("[data-finder]");
   var filtersToggle = document.querySelector("[data-filters-toggle]");
   var filtersPanel = document.querySelector("[data-filters-panel]");
+  var catalogNavRequest = 0;
   var makes = (window.osTheme && window.osTheme.makes) || {};
   var vehicleKey = "os.vehicle";
 
@@ -54,6 +55,27 @@
     if (vehicle.volume) params.set("volume", vehicle.volume);
     if (vehicle.transmission) params.set("transmission", vehicle.transmission);
     return shop + (shop.indexOf("?") >= 0 ? "&" : "?") + params.toString();
+  }
+
+  function vehicleFromQuery() {
+    var params = new URLSearchParams(window.location.search);
+    var make = params.get("make") || params.get("make_name") || "";
+    var model = params.get("model") || params.get("model_name") || "";
+    if (!make || !model) return null;
+    return {
+      make: params.get("make") || make,
+      model: params.get("model") || model,
+      make_slug: params.get("make") || "",
+      model_slug: params.get("model") || "",
+      make_name: params.get("make_name") || "",
+      model_name: params.get("model_name") || "",
+      generation: params.get("generation") || "",
+      vehicle_id: params.get("vehicle_id") || "",
+      year: params.get("vehicle_year") || params.get("year") || "",
+      engine: params.get("engine") || "",
+      volume: params.get("volume") || "",
+      transmission: params.get("transmission") || ""
+    };
   }
 
   function decodeFitmentSlug(value) {
@@ -457,15 +479,432 @@
     setCatalog(false);
   });
 
-  if (filtersToggle && filtersPanel) {
-    filtersToggle.addEventListener("click", function () {
-      var open = filtersPanel.hasAttribute("hidden");
-      if (open) {
-        filtersPanel.removeAttribute("hidden");
-      } else {
-        filtersPanel.setAttribute("hidden", "");
+  // Фильтр оригинал/аналог на выдаче выключен флагом os_catalog_origin_filter_enabled.
+  var filtersOverlay = document.querySelector("[data-filters-overlay]");
+  var filtersClose = document.querySelector("[data-filters-close]");
+  var brandSearch = document.querySelector("[data-brand-search]");
+  var brandList = document.querySelector("[data-brand-list]");
+  var brandMore = document.querySelector("[data-brand-more]");
+  var mobileFilters = window.matchMedia("(max-width: 979px)");
+
+  function setBrandsExpanded(expanded) {
+    if (!brandList) return;
+    brandList.classList.toggle("is-expanded", expanded);
+    if (!brandMore) return;
+    brandMore.setAttribute("aria-expanded", String(expanded));
+    brandMore.textContent = expanded ? "Свернуть" : "Показать все";
+  }
+
+  function setFiltersOpen(open) {
+    if (!filtersPanel) return;
+    filtersPanel.classList.toggle("is-open", open);
+    filtersToggle && filtersToggle.setAttribute("aria-expanded", String(open));
+    document.body.classList.toggle("filters-open", open && mobileFilters.matches);
+    if (filtersOverlay) {
+      if (open && mobileFilters.matches) filtersOverlay.removeAttribute("hidden");
+      else filtersOverlay.setAttribute("hidden", "");
+    }
+  }
+
+  function bindCatalogChrome() {
+    filtersToggle = document.querySelector("[data-filters-toggle]");
+    filtersPanel = document.querySelector("[data-filters-panel]");
+    filtersOverlay = document.querySelector("[data-filters-overlay]");
+    filtersClose = document.querySelector("[data-filters-close]");
+    brandSearch = document.querySelector("[data-brand-search]");
+    brandList = document.querySelector("[data-brand-list]");
+    brandMore = document.querySelector("[data-brand-more]");
+
+    if (filtersToggle && filtersPanel) {
+      filtersToggle.addEventListener("click", function () {
+        setFiltersOpen(!filtersPanel.classList.contains("is-open"));
+      });
+    }
+    if (filtersClose) {
+      filtersClose.addEventListener("click", function () {
+        setFiltersOpen(false);
+      });
+    }
+    if (filtersOverlay) {
+      filtersOverlay.addEventListener("click", function () {
+        setFiltersOpen(false);
+      });
+    }
+    if (brandMore && brandList) {
+      brandMore.addEventListener("click", function () {
+        setBrandsExpanded(!brandList.classList.contains("is-expanded"));
+      });
+    }
+    document.querySelectorAll("[data-spec-more]").forEach(function (button) {
+      var list = button.parentElement ? button.parentElement.querySelector("[data-spec-list]") : null;
+      if (!list) return;
+      button.addEventListener("click", function () {
+        var expanded = !list.classList.contains("is-expanded");
+        list.classList.toggle("is-expanded", expanded);
+        button.setAttribute("aria-expanded", String(expanded));
+        button.textContent = expanded ? "Свернуть" : "Показать все";
+      });
+    });
+    if (brandSearch) {
+      brandSearch.addEventListener("input", function () {
+        var query = brandSearch.value.trim().toLowerCase();
+        if (brandList) brandList.classList.toggle("is-searching", query !== "");
+        document.querySelectorAll("[data-brand-name]").forEach(function (item) {
+          var name = item.getAttribute("data-brand-name") || "";
+          item.hidden = query !== "" && name.indexOf(query) === -1;
+        });
+      });
+    }
+    if (filtersPanel) {
+      filtersPanel.addEventListener("submit", function (event) {
+        if (!document.querySelector("[data-catalog-results]")) {
+          filtersPanel.querySelectorAll("input").forEach(function (input) {
+            if ((input.type === "radio" || input.type === "checkbox" || input.type === "number" || input.type === "search") && !input.value) {
+              input.disabled = true;
+            }
+            if (input.type === "radio" && input.checked && !input.value) {
+              input.disabled = true;
+            }
+          });
+          return;
+        }
+        event.preventDefault();
+        navigateCatalog(catalogFilterUrl(filtersPanel), true);
+      });
+    }
+  }
+
+  bindCatalogChrome();
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape") setFiltersOpen(false);
+  });
+  mobileFilters.addEventListener("change", function () {
+    if (!mobileFilters.matches) setFiltersOpen(false);
+  });
+
+  var catNavScrollKey = "os.catNavScroll";
+
+  function saveCatNavScroll() {
+    var list = document.querySelector(".cat-tree__list--root");
+    try {
+      window.sessionStorage.setItem(
+        catNavScrollKey,
+        JSON.stringify({
+          pageY: window.scrollY,
+          listY: list ? list.scrollTop : 0
+        })
+      );
+    } catch (error) {}
+  }
+
+  document.querySelectorAll("[data-cat-tree]").forEach(function (tree) {
+    var search = tree.querySelector("[data-cat-tree-search]");
+    var empty = tree.querySelector("[data-cat-tree-empty]");
+
+    function setBranchOpen(item, open) {
+      var toggle = item.querySelector(":scope > .cat-tree__row [data-cat-tree-toggle]");
+      var children = item.querySelector(":scope > [data-cat-tree-children]");
+      if (!toggle || !children) return;
+      item.classList.toggle("is-open", open);
+      toggle.setAttribute("aria-expanded", String(open));
+      if (open) children.removeAttribute("hidden");
+      else children.setAttribute("hidden", "");
+    }
+
+    function isTreeItemVisible(item) {
+      var node = item;
+      while (node && tree.contains(node)) {
+        if (node.hidden) return false;
+        var list = node.parentElement;
+        if (list && list.hasAttribute("data-cat-tree-children") && list.hasAttribute("hidden")) return false;
+        node = list ? list.closest("[data-cat-tree-item]") : null;
       }
-      filtersToggle.setAttribute("aria-expanded", String(open));
+      return true;
+    }
+
+    function updatePathHighlight() {
+      tree.querySelectorAll("[data-cat-tree-item]").forEach(function (item) {
+        var link = item.querySelector(":scope > .cat-tree__row .cat-tree__link");
+        if (!link) return;
+        var visible = isTreeItemVisible(item);
+        var isCurrent = item.hasAttribute("data-cat-current");
+        var isAncestor = item.hasAttribute("data-cat-ancestor");
+        link.classList.toggle("is-active", isCurrent && visible);
+        link.classList.toggle("is-ancestor", isAncestor && visible);
+        if (isCurrent && visible) link.setAttribute("aria-current", "page");
+        else link.removeAttribute("aria-current");
+      });
+    }
+
+    tree.querySelectorAll("[data-cat-tree-toggle]").forEach(function (toggle) {
+      toggle.addEventListener("click", function () {
+        var item = toggle.closest("[data-cat-tree-item]");
+        if (!item) return;
+        setBranchOpen(item, toggle.getAttribute("aria-expanded") !== "true");
+        updatePathHighlight();
+      });
+    });
+
+    function itemMatches(item, query) {
+      var name = item.getAttribute("data-cat-name") || "";
+      var selfMatch = query === "" || name.indexOf(query) !== -1;
+      var childMatch = false;
+      item.querySelectorAll(":scope > [data-cat-tree-children] > [data-cat-tree-item]").forEach(function (child) {
+        if (itemMatches(child, query)) childMatch = true;
+      });
+      var visible = selfMatch || childMatch;
+      item.hidden = !visible;
+      if (query !== "" && childMatch) setBranchOpen(item, true);
+      return visible;
+    }
+
+    if (search) {
+      search.addEventListener("input", function () {
+        var query = search.value.trim().toLowerCase();
+        var shown = 0;
+        tree.querySelectorAll(".cat-tree__list--root > [data-cat-tree-item]").forEach(function (item) {
+          if (itemMatches(item, query)) shown += 1;
+        });
+        if (empty) empty.hidden = shown !== 0;
+        updatePathHighlight();
+      });
+    }
+
+    tree.osSyncCategory = function (href) {
+      var target = null;
+      var targetPath = "";
+      try { targetPath = new URL(href, window.location.origin).pathname.replace(/\/$/, ""); } catch (error) { targetPath = href; }
+      tree.querySelectorAll(".cat-tree__link").forEach(function (link) {
+        var linkPath = "";
+        try { linkPath = new URL(link.href, window.location.origin).pathname.replace(/\/$/, ""); } catch (error) { linkPath = link.href; }
+        if (!target && linkPath === targetPath) target = link;
+      });
+      if (!target) return false;
+
+      var currentItem = target.closest("[data-cat-tree-item]");
+      tree.querySelectorAll("[data-cat-tree-item]").forEach(function (item) {
+        item.removeAttribute("data-cat-current");
+        item.removeAttribute("data-cat-ancestor");
+      });
+      if (currentItem) currentItem.setAttribute("data-cat-current", "");
+
+      var parentList = currentItem ? currentItem.parentElement : null;
+      var ancestor = parentList ? parentList.closest("[data-cat-tree-item]") : null;
+      while (ancestor && tree.contains(ancestor)) {
+        ancestor.setAttribute("data-cat-ancestor", "");
+        setBranchOpen(ancestor, true);
+        parentList = ancestor.parentElement;
+        ancestor = parentList ? parentList.closest("[data-cat-tree-item]") : null;
+      }
+
+      updatePathHighlight();
+      return true;
+    };
+
+    tree.querySelectorAll(".cat-tree__link").forEach(function (link) {
+      link.addEventListener("click", function (event) {
+        if (event.defaultPrevented || event.button !== 0) return;
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        if (!document.querySelector("[data-catalog-results]")) {
+          saveCatNavScroll();
+          return;
+        }
+        event.preventDefault();
+        navigateCatalog(link.href, true);
+      });
+    });
+
+    updatePathHighlight();
+  });
+
+  var catNav = document.querySelector("[data-cat-nav]");
+  var catNavToggle = document.querySelector("[data-cat-nav-toggle]");
+  var catNavMore = document.querySelector("[data-cat-nav-more]");
+  var catNavExpandKey = "os.catNavExpanded";
+
+  function readCatNavExpanded() {
+    try {
+      return window.localStorage.getItem(catNavExpandKey) === "1";
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function revealCurrentCat() {
+    if (!catNav || catNav.classList.contains("is-expanded")) return;
+    var list = catNav.querySelector(".cat-tree__list--root");
+    var current = catNav.querySelector(".cat-tree__link.is-active");
+    if (!list || !current) return;
+    var listRect = list.getBoundingClientRect();
+    var currentRect = current.getBoundingClientRect();
+    if (currentRect.top < listRect.top) {
+      list.scrollTop -= listRect.top - currentRect.top;
+    } else if (currentRect.bottom > listRect.bottom) {
+      list.scrollTop += currentRect.bottom - listRect.bottom;
+    }
+  }
+
+  function fitCollapsedCatNav() {
+    if (!catNav) return;
+    if (catNav.classList.contains("is-expanded")) {
+      catNav.style.maxHeight = "";
+      return;
+    }
+    catNav.style.maxHeight = "390px";
+  }
+
+  function setCatNavExpanded(expanded) {
+    if (!catNav) return;
+    catNav.classList.toggle("is-expanded", expanded);
+    document.documentElement.classList.toggle("os-cat-nav-expanded", expanded);
+    if (catNavToggle) {
+      catNavToggle.setAttribute("aria-expanded", String(expanded));
+      catNavToggle.setAttribute("aria-label", expanded ? "Свернуть рубрики" : "Развернуть рубрики на всю ширину");
+    }
+    if (catNavMore) catNavMore.hidden = !expanded;
+    try {
+      window.localStorage.setItem(catNavExpandKey, expanded ? "1" : "0");
+    } catch (error) {}
+    fitCollapsedCatNav();
+    if (!expanded) revealCurrentCat();
+  }
+
+  if (catNavToggle || catNavMore) {
+    setCatNavExpanded(readCatNavExpanded());
+    if (catNavToggle) {
+      catNavToggle.addEventListener("click", function () {
+        setCatNavExpanded(!catNav.classList.contains("is-expanded"));
+      });
+    }
+    if (catNavMore) {
+      catNavMore.addEventListener("click", function () {
+        setCatNavExpanded(false);
+      });
+    }
+  } else {
+    fitCollapsedCatNav();
+    revealCurrentCat();
+  }
+  window.addEventListener("resize", fitCollapsedCatNav);
+
+  function sameCatalogUrl(left, right) {
+    try {
+      var a = new URL(left, window.location.origin);
+      var b = new URL(right, window.location.origin);
+      return a.pathname === b.pathname && a.search === b.search;
+    } catch (error) {
+      return left === right;
+    }
+  }
+
+  function replaceCatalogNode(selector, nextDoc) {
+    var current = document.querySelector(selector);
+    var next = nextDoc.querySelector(selector);
+    if (!current || !next) return false;
+    current.replaceWith(document.importNode(next, true));
+    return true;
+  }
+
+  function syncCatalogTree(nextDoc, href) {
+    var tree = document.querySelector("[data-cat-tree]");
+    if (!tree || typeof tree.osSyncCategory !== "function") return;
+    var nextCurrent = nextDoc.querySelector("[data-cat-tree] [data-cat-current] .cat-tree__link");
+    tree.osSyncCategory(nextCurrent ? nextCurrent.href : href);
+  }
+
+  function catalogFilterUrl(form) {
+    var action = form.getAttribute("action") || window.location.href;
+    var url = new URL(action, window.location.origin);
+    var params = new URLSearchParams();
+    new FormData(form).forEach(function (value, key) {
+      if (String(value) !== "") params.append(key, value);
+    });
+    url.search = params.toString();
+    return url.toString();
+  }
+
+  function navigateCatalog(href, push) {
+    var results = document.querySelector("[data-catalog-results]");
+    if (!results) {
+      window.location.href = href;
+      return;
+    }
+    if (push && sameCatalogUrl(href, window.location.href)) return;
+
+    var requestId = ++catalogNavRequest;
+    var pageY = window.scrollY;
+    var list = document.querySelector(".cat-tree__list--root");
+    var listY = list ? list.scrollTop : 0;
+    results.setAttribute("aria-busy", "true");
+
+    window.fetch(href, {
+      credentials: "same-origin",
+      redirect: "follow",
+      headers: { "X-Requested-With": "os-catalog" }
+    }).then(function (response) {
+      if (requestId !== catalogNavRequest) return null;
+      if (!response.ok || response.redirected) {
+        window.location.href = response.redirected ? response.url : href;
+        return null;
+      }
+      return response.text();
+    }).then(function (html) {
+      if (!html || requestId !== catalogNavRequest) return;
+      var nextDoc = new DOMParser().parseFromString(html, "text/html");
+      if (!nextDoc.querySelector("[data-catalog-results]")) {
+        window.location.href = href;
+        return;
+      }
+
+      replaceCatalogNode("[data-catalog-crumbs]", nextDoc);
+      var currentTitle = document.querySelector("[data-catalog-head] h1");
+      var nextTitle = nextDoc.querySelector("[data-catalog-head] h1");
+      if (currentTitle && nextTitle) currentTitle.textContent = nextTitle.textContent;
+      replaceCatalogNode("[data-catalog-side]", nextDoc);
+      replaceCatalogNode("[data-catalog-results]", nextDoc);
+      syncCatalogTree(nextDoc, href);
+      revealCurrentCat();
+      if (nextDoc.title) document.title = nextDoc.title;
+      bindCatalogChrome();
+      bindAddCartButtons(document.querySelector("[data-catalog-results]"));
+      enhanceAllSelects(document.querySelector("[data-catalog-side]"));
+      enhanceAllSelects(document.querySelector("[data-catalog-results]"));
+
+      if (push) history.pushState({ osCatalog: true }, "", href);
+      window.scrollTo(0, pageY);
+      list = document.querySelector(".cat-tree__list--root");
+      if (list) list.scrollTop = listY;
+    }).catch(function () {
+      if (requestId !== catalogNavRequest) return;
+      window.location.href = href;
+    });
+  }
+
+  if (document.querySelector("[data-catalog-results]")) {
+    history.replaceState({ osCatalog: true }, "", window.location.href);
+    window.addEventListener("popstate", function () {
+      if (!document.querySelector("[data-catalog-results]")) {
+        window.location.reload();
+        return;
+      }
+      navigateCatalog(window.location.href, false);
+    });
+    document.addEventListener("click", function (event) {
+      if (event.defaultPrevented || event.button !== 0) return;
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      var link = event.target.closest("a");
+      if (!link) return;
+      var isPager = !!link.closest(".woocommerce-pagination");
+      var isChip = link.hasAttribute("data-catalog-chip");
+      var isReset = link.classList.contains("filters-reset") || (!!link.closest("[data-filters-panel]") && link.classList.contains("btn--ghost"));
+      if (!isPager && !isChip && !isReset) return;
+      event.preventDefault();
+      navigateCatalog(link.href, true);
+    });
+    document.addEventListener("change", function (event) {
+      var select = event.target.closest("[data-catalog-sort]");
+      if (!select || !document.querySelector("[data-catalog-results]")) return;
+      navigateCatalog(select.value, true);
     });
   }
 
@@ -1458,6 +1897,8 @@
     paintVehicleUi();
   }
 
+  var queryVehicle = vehicleFromQuery();
+  if (queryVehicle) writeVehicle(queryVehicle);
   var bootVehicle = readVehicle();
   if (bootVehicle && bootVehicle.make && bootVehicle.model) writeVehicle(bootVehicle);
   paintVehicleUi();
@@ -1547,6 +1988,7 @@
   function enhanceSelect(select) {
     if (!select || select.dataset.osSelect === "1" || select.multiple || select.size > 1) return;
     if (select.closest("#wpadminbar") || select.closest(".os-select__panel")) return;
+    if (select.hasAttribute("data-os-native-select")) return;
 
     select.dataset.osSelect = "1";
     var wrap = document.createElement("div");

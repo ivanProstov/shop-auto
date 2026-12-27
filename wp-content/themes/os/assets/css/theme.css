@@ -29,8 +29,14 @@
 .crumbs a:hover { color: var(--gold-dark); }
 
 body.admin-bar .header { top: 32px; }
-body.admin-bar .parts-side,
 body.admin-bar .sku-buy { top: 200px; }
+body.admin-bar .parts-side {
+  top: 158px;
+  max-height: calc(100vh - 174px);
+}
+body.admin-bar .cat-nav:not(.is-expanded) {
+  max-height: 390px;
+}
 
 .page-home main { padding: 0; }
 .page-inner main { padding: 28px 0 10px; }

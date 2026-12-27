@@ -619,7 +619,7 @@ function os_fitment_xlsx_apply() {
 		wp_send_json_error( array( 'message' => __( 'Превью устарело. Загрузите файл ещё раз.', 'os' ) ) );
 	}
 
-	update_post_meta( $product_id, '_os_fitment', wp_json_encode( $draft['rows'], JSON_UNESCAPED_UNICODE ) );
+	os_fitment_save_product_rows( $product_id, $draft['rows'] );
 	delete_transient( os_fitment_xlsx_draft_key( $product_id ) );
 	wp_send_json_success( array( 'count' => count( $draft['rows'] ) ) );
 }

@@ -559,6 +559,30 @@ function os_product_fitment( $product ) {
 		return array();
 	}
 
+	if ( function_exists( 'os_fitment_table_product_rows' ) ) {
+		$table_rows = os_fitment_table_product_rows( $product->get_id() );
+		if ( is_array( $table_rows ) && $table_rows ) {
+			return $table_rows;
+		}
+		if ( is_array( $table_rows ) && function_exists( 'os_fitment_table_in_use' ) && os_fitment_table_in_use() ) {
+			return array();
+		}
+	}
+
+	return os_product_fitment_from_meta( $product );
+}
+
+/**
+ * Применяемость товара из резервного JSON `_os_fitment`.
+ *
+ * @param WC_Product $product Товар.
+ * @return array<int, array<string, mixed>>
+ */
+function os_product_fitment_from_meta( $product ) {
+	if ( ! $product instanceof WC_Product ) {
+		return array();
+	}
+
 	$raw = $product->get_meta( '_os_fitment' );
 	if ( is_string( $raw ) && '' !== $raw ) {
 		$decoded = json_decode( $raw, true );
@@ -684,6 +708,50 @@ function os_fitment_years_label( $row ) {
 }
 
 /**
+ * Параметры каталога из строки применяемости.
+ *
+ * Марка и модель обязательны. Двигатель, объём и коробка попадают в URL
+ * только когда в строке указано одно значение.
+ *
+ * @param array<string, mixed> $row Строка применяемости.
+ * @return array<string, string>
+ */
+function os_fitment_row_shop_args( $row ) {
+	$args = array(
+		'fit'   => '1',
+		'make'  => isset( $row['make'] ) ? (string) $row['make'] : '',
+		'model' => isset( $row['model'] ) ? (string) $row['model'] : '',
+	);
+
+	$engines = os_fitment_row_engines( $row );
+	$types   = os_fitment_row_engine_types( $row );
+	$volumes = os_fitment_row_volumes( $row );
+	$gears   = os_fitment_row_transmissions( $row );
+
+	if ( 1 === count( $engines ) ) {
+		if ( '' !== $engines[0]['engine'] ) {
+			$args['engine'] = $engines[0]['engine'];
+		}
+		if ( '' !== $engines[0]['volume'] ) {
+			$args['volume'] = $engines[0]['volume'];
+		}
+	} else {
+		if ( 1 === count( $types ) ) {
+			$args['engine'] = $types[0];
+		}
+		if ( 1 === count( $volumes ) ) {
+			$args['volume'] = $volumes[0];
+		}
+	}
+
+	if ( 1 === count( $gears ) ) {
+		$args['transmission'] = $gears[0];
+	}
+
+	return $args;
+}
+
+/**
  * HTML одной строки таблицы применяемости.
  *
  * @param array<string, mixed> $row      Строка применяемости.
@@ -702,7 +770,7 @@ function os_fitment_row_html( $row, $shop_url ) {
 		<td><?php echo esc_html( os_fitment_row_engines( $row ) ? os_fitment_list_label( os_fitment_row_volumes( $row ) ) : __( 'все', 'os' ) ); ?></td>
 		<td><?php echo esc_html( os_fitment_list_label( os_fitment_row_transmissions( $row ) ) ); ?></td>
 		<td>
-			<a class="text-link" href="<?php echo esc_url( add_query_arg( array( 'fit' => '1', 'make' => $row['make'], 'model' => $row['model'] ), $shop_url ) ); ?>">
+			<a class="text-link" href="<?php echo esc_url( add_query_arg( os_fitment_row_shop_args( $row ), $shop_url ) ); ?>">
 				<?php esc_html_e( 'Подобрать к этой машине', 'os' ); ?>
 			</a>
 		</td>

@@ -1223,6 +1223,6 @@ function os_fitment_admin_save( $product_id ) {
 		$rows[]       = os_fitment_storage_row( $row );
 	}
 
-	update_post_meta( $product_id, '_os_fitment', wp_json_encode( $rows, JSON_UNESCAPED_UNICODE ) );
+	os_fitment_save_product_rows( $product_id, $rows );
 }
 add_action( 'woocommerce_process_product_meta', 'os_fitment_admin_save' );
