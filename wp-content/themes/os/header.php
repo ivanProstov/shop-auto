@@ -57,11 +57,17 @@ $os_has_menu   = has_nav_menu( 'primary' );
 			<button class="btn" type="submit"><?php esc_html_e( 'Найти', 'os' ); ?></button>
 		</form>
 		<div class="header__actions">
+			<?php if ( os_fitment_enabled() ) : ?>
 			<a class="icon-btn" href="<?php echo esc_url( os_page_url( 'podbor-po-avto' ) ); ?>" aria-label="<?php esc_attr_e( 'Подбор по авто', 'os' ); ?>">
 				<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"></circle><path d="M12 8v4l3 2"></path></svg>
 			</a>
+			<?php endif; ?>
 			<a class="icon-btn" href="<?php echo esc_url( os_page_url( 'garage' ) ); ?>" aria-label="<?php esc_attr_e( 'Гараж', 'os' ); ?>">
 				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16V9l8-5 8 5v7"></path><path d="M8 16v4h8v-4"></path></svg>
+			</a>
+			<a class="icon-btn" href="<?php echo esc_url( os_wishlist_url() ); ?>" aria-label="<?php esc_attr_e( 'Избранное', 'os' ); ?>">
+				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-9.2A3.8 3.8 0 0 1 12 7.2 3.8 3.8 0 0 1 19 10.8C19 15.6 12 20 12 20Z"></path></svg>
+				<span class="cart-btn__count" data-wishlist-count><?php echo esc_html( (string) os_wishlist_count() ); ?></span>
 			</a>
 			<a class="icon-btn" href="<?php echo esc_url( home_url( '/cart/' ) ); ?>" aria-label="<?php esc_attr_e( 'Корзина', 'os' ); ?>">
 				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 7h15l-1.4 8.2a2 2 0 0 1-2 1.6H9.2a2 2 0 0 1-2-1.7L6 7Z"></path><path d="M6 7 5.2 4H3"></path></svg>
@@ -91,10 +97,7 @@ $os_has_menu   = has_nav_menu( 'primary' );
 	</nav>
 	<div class="catalog-mega" id="catalog-mega" data-catalog-mega hidden>
 		<div class="wrap catalog-mega__panel">
-			<div class="catalog-mega__head">
-				<p class="catalog-mega__label"><?php esc_html_e( 'Каталог', 'os' ); ?></p>
-			</div>
-			<?php os_render_header_product_cat_tree( 4 ); ?>
+			<?php os_render_header_catalog_mega( 4 ); ?>
 		</div>
 	</div>
 </header>

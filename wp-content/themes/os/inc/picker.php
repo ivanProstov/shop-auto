@@ -197,7 +197,7 @@ function os_picker_normalize_vehicle( $raw ) {
 		$vehicle['volume'] = os_fitment_normalize_engine_volume( $raw['engine'] );
 	}
 
-	if ( ! $vehicle['make'] || ! $vehicle['model'] ) {
+	if ( ! $vehicle['make'] ) {
 		return null;
 	}
 
@@ -222,6 +222,10 @@ function os_picker_normalize_vehicle( $raw ) {
  * @return array<string, string>|null
  */
 function os_picker_request_vehicle() {
+	if ( function_exists( 'os_fitment_enabled' ) && ! os_fitment_enabled() ) {
+		return null;
+	}
+
 	$keys = array( 'make', 'model', 'make_name', 'model_name', 'generation', 'vehicle_id', 'vehicle_year', 'engine', 'volume', 'transmission' );
 	$raw  = array();
 	foreach ( $keys as $key ) {
@@ -254,6 +258,73 @@ function os_picker_current_vehicle() {
 
 	return os_current_vehicle();
 }
+
+/**
+ * GET-параметры выбранного автомобиля.
+ *
+ * @param array<string, string> $vehicle Автомобиль.
+ * @return array<string, string>
+ */
+function os_picker_vehicle_query_args( $vehicle ) {
+	$args = array(
+		'fit' => '1',
+	);
+
+	foreach ( array( 'make', 'model', 'make_name', 'model_name', 'generation', 'vehicle_id', 'engine', 'volume', 'transmission' ) as $key ) {
+		if ( ! empty( $vehicle[ $key ] ) ) {
+			$args[ $key ] = (string) $vehicle[ $key ];
+		}
+	}
+
+	if ( ! empty( $vehicle['year'] ) ) {
+		$args['vehicle_year'] = (string) $vehicle['year'];
+	}
+
+	return $args;
+}
+
+/**
+ * Страница выдачи товаров, где действует фильтр по авто.
+ *
+ * @return bool
+ */
+function os_picker_is_catalog_listing() {
+	if ( is_admin() ) {
+		return false;
+	}
+
+	if ( function_exists( 'is_shop' ) && is_shop() ) {
+		return true;
+	}
+
+	if ( function_exists( 'is_product_taxonomy' ) && is_product_taxonomy() ) {
+		return true;
+	}
+
+	if ( function_exists( 'is_post_type_archive' ) && is_post_type_archive( 'product' ) ) {
+		return true;
+	}
+
+	return is_search();
+}
+
+/**
+ * Если авто сохранено в куке, переносит его в параметры запроса выдачи.
+ */
+function os_picker_sync_vehicle_query() {
+	if ( ! os_picker_is_catalog_listing() || os_picker_request_vehicle() ) {
+		return;
+	}
+
+	$vehicle = os_current_vehicle();
+	if ( ! $vehicle ) {
+		return;
+	}
+
+	wp_safe_redirect( add_query_arg( os_picker_vehicle_query_args( $vehicle ) ) );
+	exit;
+}
+add_action( 'template_redirect', 'os_picker_sync_vehicle_query', 5 );
 
 /**
  * Год входит в диапазон строки применяемости.
@@ -297,7 +368,10 @@ function os_picker_row_matches_vehicle( $row, $vehicle ) {
 	} else {
 		$make  = isset( $vehicle['make'] ) ? (string) $vehicle['make'] : '';
 		$model = isset( $vehicle['model'] ) ? (string) $vehicle['model'] : '';
-		if ( ! $make || ! $model || $row['make'] !== $make || $row['model'] !== $model ) {
+		if ( ! $make || $row['make'] !== $make ) {
+			return false;
+		}
+		if ( $model && $row['model'] !== $model ) {
 			return false;
 		}
 		$generation = isset( $vehicle['generation'] ) ? (string) $vehicle['generation'] : '';
@@ -336,15 +410,15 @@ function os_picker_vehicle_params_row( $vehicle ) {
 /**
  * Подходит ли товар к выбранной машине с учётом поколения, года и параметров.
  *
- * Марка и модель обязательны. Двигатель, объём и коробка учитываются
- * только если они переданы в запросе.
+ * Марка обязательна. Модель, поколение, год, двигатель, объём и коробка
+ * учитываются только если они переданы в запросе.
  *
  * @param WC_Product                 $product Товар.
  * @param array<string, string>|null $vehicle Автомобиль.
  * @return bool
  */
 function os_product_fits_picker_vehicle( $product, $vehicle ) {
-	if ( ! is_array( $vehicle ) || empty( $vehicle['make'] ) || empty( $vehicle['model'] ) ) {
+	if ( ! is_array( $vehicle ) || empty( $vehicle['make'] ) ) {
 		return true;
 	}
 

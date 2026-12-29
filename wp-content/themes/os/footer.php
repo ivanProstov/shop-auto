@@ -32,11 +32,13 @@ if ( ! defined( 'ABSPATH' ) ) {
 			<a href="<?php echo esc_url( home_url( '/wholesale/' ) ); ?>"><?php esc_html_e( 'Оптовые поставки', 'os' ); ?></a>
 			<a href="<?php echo esc_url( home_url( '/delivery/' ) ); ?>"><?php esc_html_e( 'Доставка', 'os' ); ?></a>
 		</div>
+		<?php if ( os_fitment_enabled() ) : ?>
 		<div>
 			<strong><?php esc_html_e( 'Сейчас выбрано', 'os' ); ?></strong>
 			<p data-current-car><?php echo esc_html( os_vehicle_label( os_current_vehicle() ) ); ?></p>
 			<a href="<?php echo esc_url( os_page_url( 'podbor-po-avto' ) ); ?>"><?php esc_html_e( 'Сменить автомобиль', 'os' ); ?></a>
 		</div>
+		<?php endif; ?>
 	</div>
 	<div class="wrap footer__bottom">
 		<p><?php esc_html_e( '© 2026 ОСЬ. Демо-витрина магазина автозапчастей.', 'os' ); ?></p>

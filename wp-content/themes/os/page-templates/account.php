@@ -34,6 +34,7 @@ get_header();
 		<article class="info-card">
 			<h2><?php esc_html_e( 'Избранное', 'os' ); ?></h2>
 			<p><?php esc_html_e( 'Отложенные запчасти без оформления заказа.', 'os' ); ?></p>
+			<p><a class="text-link" href="<?php echo esc_url( os_wishlist_url() ); ?>"><?php esc_html_e( 'Открыть избранное', 'os' ); ?></a></p>
 		</article>
 		<article class="info-card">
 			<h2><?php esc_html_e( 'Подписки на наличие', 'os' ); ?></h2>

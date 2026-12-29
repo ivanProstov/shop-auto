@@ -1,6 +1,6 @@
 <?php
 /**
- * Карточка товара WooCommerce: фото, описание, цена, корзина, избранное, применяемость и аналоги.
+ * Карточка товара WooCommerce: фото, описание, цена, корзина, избранное, применяемость и кроссы.
  *
  * @package Os
  */
@@ -52,11 +52,12 @@ get_header();
 		$details     = $product->get_description();
 		$fitment     = os_product_fitment( $product );
 		$fit_state   = os_product_fit_state( $product );
-		$analog_ids   = os_product_analog_ids( $product );
-		$analog_total = count( $analog_ids );
-		$analog_limit = os_analog_preview_limit();
-		$analogs      = os_product_analogs( $product, $analog_limit, 0 );
+		$cross_rows   = os_product_crosses( $product );
+		$analog_total = count( $cross_rows );
+		$analog_limit = os_cross_preview_limit();
+		$analogs      = os_product_cross_items( $product, $analog_limit, 0 );
 		$analog_shown = count( $analogs );
+		$origin_state = os_product_original_state( $product );
 		$shop_url    = os_shop_url();
 		?>
 		<article class="sku-sheet" itemscope itemtype="https://schema.org/Product">
@@ -64,7 +65,7 @@ get_header();
 				<div class="sku-codes">
 					<span><?php esc_html_e( 'Арт.', 'os' ); ?> <b itemprop="sku" data-product-sku><?php echo esc_html( $sku ); ?></b></span>
 					<?php if ( $oem ) : ?>
-						<span>OEM <b itemprop="mpn"><?php echo esc_html( $oem ); ?></b></span>
+						<span>OEM <b itemprop="mpn"><?php echo esc_html( $oem ); ?></b> <?php echo os_original_badge_html( $origin_state ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></span>
 					<?php endif; ?>
 				</div>
 				<?php woocommerce_template_single_title(); ?>
@@ -173,9 +174,7 @@ get_header();
 													<td><?php echo esc_html( os_product_stock_label( $child ) ); ?></td>
 													<td><?php echo wp_kses_post( os_product_card_price_html( $child ) ); ?></td>
 													<td>
-														<button class="btn btn--small" type="button" data-add-cart="<?php echo esc_attr( (string) $child->get_id() ); ?>" <?php disabled( ! $child_buy ); ?>>
-															<?php esc_html_e( 'В корзину', 'os' ); ?>
-														</button>
+														<?php echo os_cart_control_html( $child, __( 'В корзину', 'os' ), $child_buy ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 													</td>
 												</tr>
 											<?php endforeach; ?>
@@ -193,6 +192,7 @@ get_header();
 							<div><?php echo wp_kses_post( wpautop( $details ) ); ?></div>
 						</section>
 					<?php endif; ?>
+					<?php if ( os_fitment_enabled() ) : ?>
 					<section
 						class="<?php echo esc_attr( $fit_state['class'] ); ?>"
 						data-product-fit
@@ -206,10 +206,11 @@ get_header();
 							<p data-product-fit-text><?php echo esc_html( $fit_state['text'] ); ?></p>
 						</div>
 						<div class="sku-fit__actions">
-							<a class="btn btn--small" href="<?php echo esc_url( $fit_state['url'] ); ?>" data-product-fit-action><?php echo esc_html( $fit_state['action'] ); ?></a>
+							<button class="btn btn--small" type="button" data-product-fit-action data-vehicle-picker-open><?php echo esc_html( $fit_state['action'] ); ?></button>
 							<button class="btn btn--ghost btn--small" type="button" data-vehicle-reset data-product-fit-reset<?php echo empty( $fit_state['status'] ) ? ' hidden' : ''; ?>><?php esc_html_e( 'Сбросить авто', 'os' ); ?></button>
 						</div>
 					</section>
+					<?php endif; ?>
 				</div>
 				<aside class="sku-buy" itemprop="offers" itemscope itemtype="https://schema.org/Offer">
 					<p class="eyebrow"><?php esc_html_e( 'Предложения', 'os' ); ?></p>
@@ -245,21 +246,31 @@ get_header();
 							</button>
 							<p class="sku-buy__note" data-cart-note hidden></p>
 						</div>
-					<?php else : ?>
-					<form class="sku-cart" data-add-to-cart method="post" action="<?php echo esc_url( $product->add_to_cart_url() ); ?>"<?php echo $is_variable ? ' data-variable-cart' : ''; ?>>
+					<?php elseif ( $is_variable ) : ?>
+					<form class="sku-cart" data-add-to-cart data-variable-cart method="post" action="<?php echo esc_url( $product->add_to_cart_url() ); ?>">
 						<input type="hidden" name="product_id" value="<?php echo esc_attr( (string) $product->get_id() ); ?>">
 						<input type="hidden" name="quantity" value="1">
-						<?php if ( $is_variable ) : ?>
-							<input type="hidden" name="variation_id" value="" data-variation-id>
-							<?php foreach ( array_keys( $product->get_variation_attributes() ) as $attribute_name ) : ?>
-								<input type="hidden" name="<?php echo esc_attr( 'attribute_' . sanitize_title( $attribute_name ) ); ?>" value="" data-variation-input="<?php echo esc_attr( 'attribute_' . sanitize_title( $attribute_name ) ); ?>">
-							<?php endforeach; ?>
-						<?php endif; ?>
-						<button class="btn<?php echo $is_variable ? ' is-need-choice' : ''; ?>" type="submit" <?php disabled( ! $can_buy ); ?><?php echo $is_variable ? ' data-can-buy="0"' : ''; ?>>
-							<?php echo esc_html( $is_variable ? __( 'Выберите вариант', 'os' ) : __( 'Добавить в корзину', 'os' ) ); ?>
-						</button>
+						<input type="hidden" name="variation_id" value="" data-variation-id>
+						<?php foreach ( array_keys( $product->get_variation_attributes() ) as $attribute_name ) : ?>
+							<input type="hidden" name="<?php echo esc_attr( 'attribute_' . sanitize_title( $attribute_name ) ); ?>" value="" data-variation-input="<?php echo esc_attr( 'attribute_' . sanitize_title( $attribute_name ) ); ?>">
+						<?php endforeach; ?>
+						<div
+							class="cart-qty cart-qty--buy"
+							data-cart-control
+							data-product-id=""
+							data-max="0"
+							data-label="<?php echo esc_attr__( 'Добавить в корзину', 'os' ); ?>"
+							data-can-buy="0"
+						>
+							<button class="btn is-need-choice" type="button" disabled data-can-buy="0"><?php esc_html_e( 'Выберите вариант', 'os' ); ?></button>
+						</div>
 						<p class="sku-buy__note" data-cart-note hidden></p>
 					</form>
+					<?php else : ?>
+					<div class="sku-cart">
+						<?php echo os_cart_control_html( $product, __( 'Добавить в корзину', 'os' ), $can_buy ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+						<p class="sku-buy__note" data-cart-note hidden></p>
+					</div>
 					<?php endif; ?>
 					<button
 						class="btn btn--ghost sku-wish<?php echo $in_wishlist ? ' is-active' : ''; ?>"
@@ -270,10 +281,9 @@ get_header();
 					>
 						<?php echo esc_html( $in_wishlist ? __( 'В избранном', 'os' ) : __( 'Добавить в избранное', 'os' ) ); ?>
 					</button>
-					<a class="btn btn--ghost" href="<?php echo esc_url( os_page_url( 'podbor-po-avto' ) ); ?>"><?php esc_html_e( 'Сменить автомобиль', 'os' ); ?></a>
 				</aside>
 			</div>
-			<?php if ( $fitment ) : ?>
+			<?php if ( os_fitment_enabled() && $fitment ) : ?>
 				<?php
 				$fitment_limit  = os_fitment_preview_limit();
 				$fitment_total  = count( $fitment );
@@ -354,7 +364,7 @@ get_header();
 				<h2><?php esc_html_e( 'Аналоги и замены', 'os' ); ?></h2>
 				<div class="parts-list" data-related-grid>
 					<?php foreach ( $analogs as $analog ) : ?>
-						<?php echo os_analog_card_html( $analog ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+						<?php echo os_cross_card_html( $analog ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 					<?php endforeach; ?>
 				</div>
 				<p class="sku-analogs__status" data-analog-status>
@@ -373,6 +383,32 @@ get_header();
 	endwhile;
 	?>
 </main>
+<?php if ( os_fitment_enabled() ) : ?>
+<div class="vehicle-picker" data-vehicle-picker hidden>
+	<div class="vehicle-picker__overlay" data-vehicle-picker-close></div>
+	<div class="vehicle-picker__dialog" role="dialog" aria-modal="true" aria-labelledby="os-vehicle-picker-title">
+		<div class="vehicle-picker__head">
+			<div>
+				<p class="eyebrow"><?php esc_html_e( 'Подбор', 'os' ); ?></p>
+				<h2 id="os-vehicle-picker-title"><?php esc_html_e( 'Выберите автомобиль', 'os' ); ?></h2>
+			</div>
+			<button class="vehicle-picker__close" type="button" data-vehicle-picker-close><?php esc_html_e( 'Закрыть', 'os' ); ?></button>
+		</div>
+		<div class="finder" data-finder>
+			<?php
+			get_template_part(
+				'template-parts/vehicle',
+				'finder',
+				array(
+					'action'       => '',
+					'submit_label' => __( 'Применить', 'os' ),
+				)
+			);
+			?>
+		</div>
+	</div>
+</div>
+<?php endif; ?>
 <div class="sku-lightbox" data-gallery-lightbox hidden>
 	<button class="sku-lightbox__close" type="button" data-lightbox-close aria-label="<?php esc_attr_e( 'Закрыть просмотр', 'os' ); ?>">×</button>
 	<button class="sku-lightbox__nav sku-lightbox__nav--prev" type="button" data-lightbox-prev aria-label="<?php esc_attr_e( 'Предыдущее фото', 'os' ); ?>">‹</button>

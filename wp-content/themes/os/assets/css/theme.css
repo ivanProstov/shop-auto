@@ -91,11 +91,8 @@ body.admin-bar .cat-nav:not(.is-expanded) {
 
 .catalog-page { padding-top: 8px; }
 .catalog-page .page-hero { margin-bottom: 22px; }
-.catalog-page .catalog-nav { margin-bottom: 32px; }
-.catalog-page .catalog-panel,
-.catalog-page .catalog-panel__tree,
-.catalog-page .catalog-tree__item { overflow: visible; }
-.header .catalog-mega { overflow: auto; }
+.catalog-page .catalog-browse { margin-bottom: 32px; }
+.header .catalog-mega { overflow: hidden; }
 .cat small { color: #f0e6d4; font-size: 14px; margin-top: 4px; }
 
 a.catalog-btn {

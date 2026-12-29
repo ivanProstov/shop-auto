@@ -363,6 +363,9 @@ function os_fitment_table_product_ids_for_vehicle( $vehicle ) {
 		$where[]  = 'f.model = %s';
 		$params[] = $make;
 		$params[] = $model;
+	} elseif ( $make ) {
+		$where[]  = 'f.make = %s';
+		$params[] = $make;
 	} else {
 		return array();
 	}

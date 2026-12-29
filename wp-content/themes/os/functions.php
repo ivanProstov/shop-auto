@@ -9,7 +9,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'OS_THEME_VERSION', '0.3.40' );
+define( 'OS_THEME_VERSION', '0.3.70' );
 
 require_once get_template_directory() . '/inc/os-modules.php';
 
@@ -107,15 +107,17 @@ function os_enqueue_assets() {
 		'osTheme',
 		array(
 			'makes'         => os_mock_vehicle_tree(),
+			'fitmentEnabled' => os_fitment_enabled(),
 			'catalogUrl'    => os_catalog_url(),
 			'shopUrl'       => os_shop_url(),
 			'garageUrl'     => os_page_url( 'garage' ),
 			'ajaxUrl'       => admin_url( 'admin-ajax.php' ),
 			'pickerNonce'   => wp_create_nonce( 'os_picker' ),
 			'wcAjaxUrl'     => class_exists( 'WC_AJAX' ) ? WC_AJAX::get_endpoint( 'add_to_cart' ) : home_url( '/?wc-ajax=add_to_cart' ),
+			'cartNonce'     => wp_create_nonce( 'os_cart' ),
 			'wishlistNonce' => wp_create_nonce( 'os_wishlist' ),
 			'fitmentNonce'  => wp_create_nonce( 'os_product_fitment' ),
-			'analogNonce'   => wp_create_nonce( 'os_product_analogs' ),
+			'analogNonce'   => wp_create_nonce( 'os_product_crosses' ),
 			'cartAdded'     => __( 'Товар добавлен в корзину', 'os' ),
 			'cartError'     => __( 'Не удалось добавить товар в корзину', 'os' ),
 			'fitEmptyTitle' => __( 'Автомобиль не выбран', 'os' ),

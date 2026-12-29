@@ -849,6 +849,10 @@ function os_product_fitment_slice( $product, $offset, $limit, $make = '', $model
  * @return array{make: string, model: string, year: string, engine: string}|null
  */
 function os_current_vehicle() {
+	if ( function_exists( 'os_fitment_enabled' ) && ! os_fitment_enabled() ) {
+		return null;
+	}
+
 	if ( empty( $_COOKIE['os_vehicle'] ) ) {
 		return null;
 	}
@@ -868,7 +872,7 @@ function os_current_vehicle() {
 
 	$make  = isset( $data['make'] ) ? sanitize_title( (string) $data['make'] ) : '';
 	$model = isset( $data['model'] ) ? sanitize_title( (string) $data['model'] ) : '';
-	if ( ! $make || ! $model ) {
+	if ( ! $make ) {
 		return null;
 	}
 
@@ -887,14 +891,17 @@ function os_current_vehicle() {
  * @return string
  */
 function os_vehicle_label( $vehicle ) {
-	if ( ! is_array( $vehicle ) || empty( $vehicle['make'] ) || empty( $vehicle['model'] ) ) {
+	if ( ! is_array( $vehicle ) || empty( $vehicle['make'] ) ) {
 		return __( 'Автомобиль не выбран', 'os' );
 	}
 
 	$tree  = os_mock_vehicle_tree();
 	$make  = ! empty( $vehicle['make_name'] ) ? $vehicle['make_name'] : ( isset( $tree[ $vehicle['make'] ]['name'] ) ? $tree[ $vehicle['make'] ]['name'] : $vehicle['make'] );
-	$model = ! empty( $vehicle['model_name'] ) ? $vehicle['model_name'] : ( isset( $tree[ $vehicle['make'] ]['models'][ $vehicle['model'] ]['name'] ) ? $tree[ $vehicle['make'] ]['models'][ $vehicle['model'] ]['name'] : $vehicle['model'] );
-	$label = $make . ' ' . $model;
+	$model = '';
+	if ( ! empty( $vehicle['model'] ) || ! empty( $vehicle['model_name'] ) ) {
+		$model = ! empty( $vehicle['model_name'] ) ? $vehicle['model_name'] : ( isset( $tree[ $vehicle['make'] ]['models'][ $vehicle['model'] ]['name'] ) ? $tree[ $vehicle['make'] ]['models'][ $vehicle['model'] ]['name'] : $vehicle['model'] );
+	}
+	$label = trim( $make . ' ' . $model );
 	if ( ! empty( $vehicle['generation'] ) ) {
 		$label .= ' ' . $vehicle['generation'];
 	}
@@ -926,12 +933,21 @@ function os_vehicle_label( $vehicle ) {
  * @return bool
  */
 function os_product_fits_vehicle( $product, $vehicle ) {
-	if ( ! is_array( $vehicle ) || empty( $vehicle['make'] ) || empty( $vehicle['model'] ) ) {
+	if ( ! is_array( $vehicle ) || empty( $vehicle['make'] ) ) {
 		return true;
 	}
 
 	if ( function_exists( 'os_product_fits_picker_vehicle' ) ) {
 		return os_product_fits_picker_vehicle( $product, $vehicle );
+	}
+
+	if ( empty( $vehicle['model'] ) ) {
+		foreach ( os_product_fitment_keys( $product ) as $key ) {
+			if ( 0 === strpos( (string) $key, $vehicle['make'] . ':' ) ) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	return in_array( $vehicle['make'] . ':' . $vehicle['model'], os_product_fitment_keys( $product ), true );

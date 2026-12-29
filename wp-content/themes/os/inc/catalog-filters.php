@@ -30,13 +30,17 @@ function os_catalog_listing_search_enabled() {
 }
 
 /**
- * Счётчик «N позиций на складе» на выдаче.
- * Код сохранён, на витрине пока не выводим.
+ * Подпись общего числа товаров в текущей выдаче.
  *
- * @return bool
+ * @param int $count Количество найденных товаров.
+ * @return string
  */
-function os_catalog_result_count_enabled() {
-	return false;
+function os_catalog_found_label( $count ) {
+	return sprintf(
+		/* translators: %s: число товаров со склонением, например «14 товаров». */
+		__( 'Найдено: %s', 'os' ),
+		os_product_cat_count_label( $count )
+	);
 }
 
 /**

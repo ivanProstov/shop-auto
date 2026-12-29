@@ -266,7 +266,111 @@ function os_product_categories( $args = array() ) {
 		$visible[] = $term;
 	}
 
-	return $visible;
+	return os_product_cat_apply_vehicle_counts( $visible );
+}
+
+/**
+ * Автомобиль, по которому нужно пересчитать счётчики рубрик.
+ *
+ * @return array<string, string>|null
+ */
+function os_product_cat_count_vehicle() {
+	if ( function_exists( 'os_fitment_enabled' ) && ! os_fitment_enabled() ) {
+		return null;
+	}
+
+	if ( function_exists( 'os_picker_current_vehicle' ) ) {
+		return os_picker_current_vehicle();
+	}
+
+	return function_exists( 'os_current_vehicle' ) ? os_current_vehicle() : null;
+}
+
+/**
+ * Количество подходящих товаров в каждой рубрике, включая подрубрики.
+ *
+ * @param array<string, string> $vehicle Автомобиль.
+ * @return array<int, int>
+ */
+function os_product_cat_vehicle_counts( $vehicle ) {
+	static $cache = array();
+
+	$key = wp_json_encode( $vehicle );
+	if ( isset( $cache[ $key ] ) ) {
+		return $cache[ $key ];
+	}
+
+	$ids = function_exists( 'os_picker_matching_product_ids' ) ? os_picker_matching_product_ids( $vehicle ) : array();
+	if ( ! $ids || array( 0 ) === $ids ) {
+		$cache[ $key ] = array();
+		return $cache[ $key ];
+	}
+
+	global $wpdb;
+
+	$id_list = implode( ',', array_map( 'intval', $ids ) );
+	$rows    = $wpdb->get_results(
+		"SELECT tr.object_id, tt.term_id
+		FROM {$wpdb->term_relationships} tr
+		INNER JOIN {$wpdb->term_taxonomy} tt ON tt.term_taxonomy_id = tr.term_taxonomy_id
+		WHERE tt.taxonomy = 'product_cat' AND tr.object_id IN ({$id_list})"
+	); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+
+	$parents = array();
+	$terms   = get_terms(
+		array(
+			'taxonomy'   => 'product_cat',
+			'hide_empty' => false,
+		)
+	);
+	if ( ! is_wp_error( $terms ) ) {
+		foreach ( $terms as $term ) {
+			$parents[ (int) $term->term_id ] = (int) $term->parent;
+		}
+	}
+
+	$sets = array();
+	foreach ( (array) $rows as $row ) {
+		$product_id = (int) $row->object_id;
+		$term_id    = (int) $row->term_id;
+		while ( $term_id ) {
+			$sets[ $term_id ][ $product_id ] = true;
+			$term_id = isset( $parents[ $term_id ] ) ? $parents[ $term_id ] : 0;
+		}
+	}
+
+	$counts = array();
+	foreach ( $sets as $term_id => $products ) {
+		$counts[ (int) $term_id ] = count( $products );
+	}
+
+	$cache[ $key ] = $counts;
+	return $counts;
+}
+
+/**
+ * Подменяет count рубрик на число товаров, подходящих к выбранной машине.
+ *
+ * @param array<int, WP_Term> $terms Рубрики.
+ * @return array<int, WP_Term>
+ */
+function os_product_cat_apply_vehicle_counts( $terms ) {
+	if ( is_admin() ) {
+		return $terms;
+	}
+
+	$vehicle = os_product_cat_count_vehicle();
+	if ( ! $vehicle || ! $terms ) {
+		return $terms;
+	}
+
+	$counts = os_product_cat_vehicle_counts( $vehicle );
+	foreach ( $terms as $term ) {
+		$term_id     = (int) $term->term_id;
+		$term->count = isset( $counts[ $term_id ] ) ? (int) $counts[ $term_id ] : 0;
+	}
+
+	return $terms;
 }
 
 /**
@@ -381,6 +485,45 @@ function os_product_cat_children_map() {
 }
 
 /**
+ * Карта рубрик мегаменю: один запрос на всё дерево, без скрытых в сетке.
+ *
+ * @return array<int, array<int, WP_Term>>
+ */
+function os_header_catalog_mega_map() {
+	static $map = null;
+
+	if ( null !== $map ) {
+		return $map;
+	}
+
+	$map   = array();
+	$terms = os_product_categories(
+		array(
+			'include_hidden_in_grid' => false,
+		)
+	);
+
+	foreach ( $terms as $term ) {
+		$parent_id           = (int) $term->parent;
+		$map[ $parent_id ]   = isset( $map[ $parent_id ] ) ? $map[ $parent_id ] : array();
+		$map[ $parent_id ][] = $term;
+	}
+
+	return $map;
+}
+
+/**
+ * Дочерние рубрики из карты мегаменю.
+ *
+ * @param int $parent_id ID родителя.
+ * @return array<int, WP_Term>
+ */
+function os_header_catalog_mega_children( $parent_id ) {
+	$map = os_header_catalog_mega_map();
+	return isset( $map[ (int) $parent_id ] ) ? $map[ (int) $parent_id ] : array();
+}
+
+/**
  * Подпись числа товаров в рубрике.
  *
  * @param int $count Количество товаров.
@@ -462,7 +605,7 @@ function os_render_product_cat_nav_branch( $item, $current_id, $map, $open_ids, 
 				<?php echo $is_current ? ' aria-current="page"' : ''; ?>
 			>
 				<span class="cat-tree__name"><?php echo esc_html( $item->name ); ?></span>
-				<small><?php echo esc_html( os_product_cat_count_label( (int) $item->count ) ); ?></small>
+				<small data-cat-count="<?php echo esc_attr( (string) $term_id ); ?>"><?php echo esc_html( os_product_cat_count_label( (int) $item->count ) ); ?></small>
 			</a>
 		</div>
 		<?php if ( $children ) : ?>
@@ -631,6 +774,175 @@ function os_render_header_product_cat_branch( $parent_id, $level = 2, $max_level
 	}
 
 	echo '</ul>';
+}
+
+/**
+ * Подрубрики выбранного раздела в правой колонке мегаменю.
+ *
+ * @param int    $parent_id ID родителя.
+ * @param int    $level     Текущий уровень.
+ * @param int    $max_level Максимальная глубина.
+ * @param string $path      Путь родителей для поиска.
+ */
+function os_render_header_catalog_mega_subs( $parent_id, $level = 2, $max_level = 4, $path = '' ) {
+	if ( $level > $max_level ) {
+		return;
+	}
+
+	$children = os_header_catalog_mega_children( (int) $parent_id );
+	if ( ! $children ) {
+		return;
+	}
+
+	echo '<ul class="catalog-mega__subs" data-cat-level="' . esc_attr( (string) $level ) . '">';
+
+	foreach ( $children as $child ) {
+		$term_link = get_term_link( $child );
+		if ( is_wp_error( $term_link ) ) {
+			continue;
+		}
+
+		$term_path     = '' === $path ? $child->name : $path . ' / ' . $child->name;
+		$search_key    = function_exists( 'mb_strtolower' ) ? mb_strtolower( $term_path ) : strtolower( $term_path );
+		$grandchildren = ( $level < $max_level )
+			? os_header_catalog_mega_children( (int) $child->term_id )
+			: array();
+
+		echo '<li data-catalog-mega-sub data-search="' . esc_attr( $search_key ) . '">';
+		echo '<a href="' . esc_url( $term_link ) . '"><span>' . esc_html( $child->name ) . '</span><span class="catalog-mega__count" data-cat-count="' . esc_attr( (string) (int) $child->term_id ) . '">(' . esc_html( (string) (int) $child->count ) . ')</span></a>';
+		if ( $grandchildren ) {
+			os_render_header_catalog_mega_subs( (int) $child->term_id, $level + 1, $max_level, $term_path );
+		}
+		echo '</li>';
+	}
+
+	echo '</ul>';
+}
+
+/**
+ * Подрубрики выбранного раздела на странице /catalog/.
+ *
+ * @param int    $parent_id ID родителя.
+ * @param int    $level     Текущий уровень.
+ * @param int    $max_level Максимальная глубина.
+ * @param string $path      Путь родителей для поиска.
+ */
+function os_render_catalog_page_subs( $parent_id, $level = 2, $max_level = 4, $path = '' ) {
+	if ( $level > $max_level ) {
+		return;
+	}
+
+	$children = os_header_catalog_mega_children( (int) $parent_id );
+	if ( ! $children ) {
+		return;
+	}
+
+	echo '<ul class="catalog-browse__subs" data-cat-level="' . esc_attr( (string) $level ) . '">';
+
+	foreach ( $children as $child ) {
+		$term_link = get_term_link( $child );
+		if ( is_wp_error( $term_link ) ) {
+			continue;
+		}
+
+		$term_path     = '' === $path ? $child->name : $path . ' / ' . $child->name;
+		$search_key    = function_exists( 'mb_strtolower' ) ? mb_strtolower( $term_path ) : strtolower( $term_path );
+		$grandchildren = ( $level < $max_level ) ? os_header_catalog_mega_children( (int) $child->term_id ) : array();
+
+		echo '<li data-catalog-page-sub data-search="' . esc_attr( $search_key ) . '">';
+		echo '<a href="' . esc_url( $term_link ) . '"><span>' . esc_html( $child->name ) . '</span><span class="catalog-browse__count" data-cat-count="' . esc_attr( (string) (int) $child->term_id ) . '">(' . esc_html( (string) (int) $child->count ) . ')</span></a>';
+		if ( $grandchildren ) {
+			os_render_catalog_page_subs( (int) $child->term_id, $level + 1, $max_level, $term_path );
+		}
+		echo '</li>';
+	}
+
+	echo '</ul>';
+}
+
+/**
+ * Мегаменю каталога в шапке: разделы слева, подрубрики справа, поиск по рубрикам.
+ *
+ * @param int $max_level Максимальная глубина дерева.
+ */
+function os_render_header_catalog_mega( $max_level = 4 ) {
+	$categories = os_header_catalog_mega_children( 0 );
+	if ( ! $categories ) {
+		return;
+	}
+
+	$active_id = (int) $categories[0]->term_id;
+	$current   = os_current_product_cat();
+	if ( $current instanceof WP_Term ) {
+		$active_id = (int) os_product_cat_top_ancestor( $current )->term_id;
+	}
+
+	?>
+	<div class="catalog-mega__layout" data-header-catalog>
+		<label class="catalog-mega__search">
+			<span class="sr-only"><?php esc_html_e( 'Поиск по каталогу', 'os' ); ?></span>
+			<input
+				type="search"
+				data-catalog-mega-search
+				placeholder="<?php esc_attr_e( 'Найти рубрику', 'os' ); ?>"
+				autocomplete="off"
+			>
+		</label>
+		<div class="catalog-mega__split" data-catalog-mega-split>
+			<nav class="catalog-mega__roots" aria-label="<?php esc_attr_e( 'Разделы каталога', 'os' ); ?>">
+				<?php foreach ( $categories as $category ) : ?>
+					<?php
+					$term_link = get_term_link( $category );
+					if ( is_wp_error( $term_link ) ) {
+						continue;
+					}
+					$is_active  = (int) $category->term_id === $active_id;
+					$search_key = function_exists( 'mb_strtolower' ) ? mb_strtolower( $category->name ) : strtolower( $category->name );
+					?>
+					<a
+						class="catalog-mega__root<?php echo $is_active ? ' is-active' : ''; ?>"
+						href="<?php echo esc_url( $term_link ); ?>"
+						data-catalog-mega-root="<?php echo esc_attr( (string) $category->term_id ); ?>"
+						data-search="<?php echo esc_attr( $search_key ); ?>"
+					>
+						<span><?php echo esc_html( $category->name ); ?></span>
+						<span class="catalog-mega__count" data-cat-count="<?php echo esc_attr( (string) (int) $category->term_id ); ?>">(<?php echo esc_html( (string) (int) $category->count ); ?>)</span>
+					</a>
+				<?php endforeach; ?>
+			</nav>
+			<div class="catalog-mega__stage">
+				<?php foreach ( $categories as $category ) : ?>
+					<?php
+					$term_link = get_term_link( $category );
+					if ( is_wp_error( $term_link ) ) {
+						continue;
+					}
+					$is_active = (int) $category->term_id === $active_id;
+					$children  = ( $max_level > 1 )
+						? os_header_catalog_mega_children( (int) $category->term_id )
+						: array();
+					?>
+					<section
+						class="catalog-mega__pane<?php echo $is_active ? ' is-active' : ''; ?>"
+						data-catalog-mega-pane="<?php echo esc_attr( (string) $category->term_id ); ?>"
+						<?php echo $is_active ? '' : ' hidden'; ?>
+					>
+						<div class="catalog-mega__pane-head">
+							<a class="catalog-mega__pane-title" href="<?php echo esc_url( $term_link ); ?>"><?php echo esc_html( $category->name ); ?></a>
+							<a class="catalog-mega__pane-all" href="<?php echo esc_url( os_shop_url() ); ?>"><?php esc_html_e( 'Все товары', 'os' ); ?></a>
+						</div>
+						<?php if ( $children ) : ?>
+							<?php os_render_header_catalog_mega_subs( (int) $category->term_id, 2, $max_level, $category->name ); ?>
+						<?php else : ?>
+							<p class="catalog-mega__empty"><?php esc_html_e( 'В этом разделе пока нет подрубрик.', 'os' ); ?></p>
+						<?php endif; ?>
+					</section>
+				<?php endforeach; ?>
+			</div>
+		</div>
+		<p class="catalog-mega__found-empty" data-catalog-mega-empty hidden><?php esc_html_e( 'Рубрики не найдены', 'os' ); ?></p>
+	</div>
+	<?php
 }
 
 /**
@@ -939,6 +1251,8 @@ function os_product_variations_payload( $product ) {
 			$payload[ count( $payload ) - 1 ]['stock_label'] = os_product_stock_label( $variation_obj );
 			$payload[ count( $payload ) - 1 ]['brand']       = os_product_brand( $variation_obj );
 			$payload[ count( $payload ) - 1 ]['volume']      = os_product_volume_slug( $variation_obj );
+			$payload[ count( $payload ) - 1 ]['cart_qty']    = os_cart_item_quantity( $variation_obj->get_id() );
+			$payload[ count( $payload ) - 1 ]['cart_max']    = os_cart_control_max( $variation_obj );
 			if ( ! $payload[ count( $payload ) - 1 ]['sku'] ) {
 				$payload[ count( $payload ) - 1 ]['sku'] = (string) $variation_obj->get_id();
 			}
@@ -1016,6 +1330,42 @@ function os_wishlist_has( $product_id ) {
 }
 
 /**
+ * Сколько товаров сейчас в избранном.
+ *
+ * @return int
+ */
+function os_wishlist_count() {
+	return count( os_wishlist_ids() );
+}
+
+/**
+ * Адрес страницы избранного.
+ *
+ * @return string
+ */
+function os_wishlist_url() {
+	return os_page_url( 'izbrannoe' );
+}
+
+/**
+ * Товары избранного в порядке сохранения.
+ *
+ * @return array<int, WC_Product>
+ */
+function os_wishlist_products() {
+	$products = array();
+
+	foreach ( os_wishlist_ids() as $product_id ) {
+		$product = wc_get_product( $product_id );
+		if ( $product instanceof WC_Product && $product->is_visible() ) {
+			$products[] = $product;
+		}
+	}
+
+	return $products;
+}
+
+/**
  * Добавляет или убирает товар из избранного.
  */
 function os_ajax_wishlist_toggle() {
@@ -1046,12 +1396,47 @@ function os_ajax_wishlist_toggle() {
 		array(
 			'inWishlist' => $on,
 			'ids'        => $ids,
+			'count'      => count( $ids ),
 			'label'      => $on ? __( 'В избранном', 'os' ) : __( 'Добавить в избранное', 'os' ),
 		)
 	);
 }
 add_action( 'wp_ajax_os_wishlist_toggle', 'os_ajax_wishlist_toggle' );
 add_action( 'wp_ajax_nopriv_os_wishlist_toggle', 'os_ajax_wishlist_toggle' );
+
+/**
+ * Пункт избранного в меню кабинета WooCommerce.
+ *
+ * @param array<string, string> $items Пункты меню.
+ * @return array<string, string>
+ */
+function os_wishlist_account_menu_items( $items ) {
+	$logout = isset( $items['customer-logout'] ) ? $items['customer-logout'] : '';
+	unset( $items['customer-logout'] );
+	$items['wishlist'] = __( 'Избранное', 'os' );
+	if ( '' !== $logout ) {
+		$items['customer-logout'] = $logout;
+	}
+
+	return $items;
+}
+add_filter( 'woocommerce_account_menu_items', 'os_wishlist_account_menu_items' );
+
+/**
+ * Адрес пункта «Избранное» в кабинете ведёт на страницу списка.
+ *
+ * @param string $url      Исходный адрес.
+ * @param string $endpoint Конечная точка кабинета.
+ * @return string
+ */
+function os_wishlist_account_menu_url( $url, $endpoint ) {
+	if ( 'wishlist' === $endpoint ) {
+		return os_wishlist_url();
+	}
+
+	return $url;
+}
+add_filter( 'woocommerce_get_endpoint_url', 'os_wishlist_account_menu_url', 10, 2 );
 
 /**
  * Счётчик корзины в шапке после AJAX-добавления.
@@ -1247,6 +1632,260 @@ function os_loop_product() {
 	$product = wc_get_product( get_the_ID() );
 	return $product instanceof WC_Product ? $product : null;
 }
+
+/**
+ * Кнопка действия в строке каталога: корзина, параметры, состав группы или сайт партнёра.
+ *
+ * @param WC_Product $product Товар.
+ * @return string
+ */
+function os_loop_action_button_html( $product ) {
+	if ( ! $product instanceof WC_Product ) {
+		return '';
+	}
+
+	$type  = $product->get_type();
+	$url   = $product->get_permalink();
+	$label = __( 'Открыть', 'os' );
+	$class = 'btn btn--small part-row__btn';
+	$attrs = '';
+
+	if ( $product->is_type( 'variable' ) || 'variable' === $type ) {
+		$label = __( 'Выберите параметры', 'os' );
+	} elseif ( $product->is_type( 'grouped' ) || 'grouped' === $type ) {
+		$label = __( 'Просмотр товаров', 'os' );
+	} elseif ( $product->is_type( 'external' ) || 'external' === $type ) {
+		$partner_url = $product->get_product_url();
+		$label       = $product->get_button_text() ? $product->get_button_text() : __( 'Перейти на сайт партнёра', 'os' );
+		if ( $partner_url ) {
+			$url   = $partner_url;
+			$attrs = ' target="_blank" rel="noopener noreferrer"';
+		}
+	} elseif ( $product->is_type( 'simple' ) || 'simple' === $type ) {
+		if ( $product->is_purchasable() && $product->is_in_stock() ) {
+			return os_cart_control_html( $product, __( 'Добавить в корзину', 'os' ) );
+		}
+	}
+
+	return sprintf(
+		'<a class="%1$s" href="%2$s"%3$s>%4$s</a>',
+		esc_attr( $class ),
+		esc_url( $url ),
+		$attrs,
+		esc_html( $label )
+	);
+}
+
+/**
+ * Сколько единиц товара уже лежит в корзине.
+ *
+ * @param int $product_id ID товара или вариации.
+ * @return int
+ */
+function os_cart_item_quantity( $product_id ) {
+	$product_id = absint( $product_id );
+	if ( ! $product_id || ! function_exists( 'WC' ) || ! WC()->cart ) {
+		return 0;
+	}
+
+	$quantity = 0;
+	foreach ( WC()->cart->get_cart() as $item ) {
+		$item_product_id   = isset( $item['product_id'] ) ? (int) $item['product_id'] : 0;
+		$item_variation_id = isset( $item['variation_id'] ) ? (int) $item['variation_id'] : 0;
+		if ( $item_product_id === $product_id || $item_variation_id === $product_id ) {
+			$quantity += isset( $item['quantity'] ) ? (int) $item['quantity'] : 0;
+		}
+	}
+
+	return $quantity;
+}
+
+/**
+ * Максимум, который можно положить в корзину.
+ *
+ * @param WC_Product $product Товар.
+ * @return int 0 значит без лимита.
+ */
+function os_cart_control_max( $product ) {
+	if ( ! $product instanceof WC_Product ) {
+		return 0;
+	}
+
+	if ( $product->is_sold_individually() ) {
+		return 1;
+	}
+
+	if ( $product->managing_stock() && ! $product->backorders_allowed() ) {
+		return max( 0, (int) $product->get_stock_quantity() );
+	}
+
+	return 0;
+}
+
+/**
+ * Кнопка «в корзину» или счётчик количества, если товар уже добавлен.
+ *
+ * @param WC_Product $product Товар.
+ * @param string     $label   Подпись кнопки добавления.
+ * @param bool       $enabled Можно ли покупать.
+ * @return string
+ */
+function os_cart_control_html( $product, $label = '', $enabled = true ) {
+	if ( ! $product instanceof WC_Product ) {
+		return '';
+	}
+
+	$product_id = (int) $product->get_id();
+	$quantity   = os_cart_item_quantity( $product_id );
+	$max        = os_cart_control_max( $product );
+	$label      = $label ? $label : __( 'В корзину', 'os' );
+	$can_buy    = $enabled && $product->is_purchasable() && $product->is_in_stock();
+
+	ob_start();
+	?>
+	<div
+		class="cart-qty"
+		data-cart-control
+		data-product-id="<?php echo esc_attr( (string) $product_id ); ?>"
+		data-max="<?php echo esc_attr( (string) $max ); ?>"
+		data-label="<?php echo esc_attr( $label ); ?>"
+		data-can-buy="<?php echo $can_buy ? '1' : '0'; ?>"
+	>
+		<?php echo os_cart_control_inner_html( $quantity, $label, $can_buy, $max ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+	</div>
+	<?php
+	return (string) ob_get_clean();
+}
+
+/**
+ * Внутренняя разметка кнопки или счётчика.
+ *
+ * @param int    $quantity Количество в корзине.
+ * @param string $label    Подпись кнопки добавления.
+ * @param bool   $can_buy  Можно ли покупать.
+ * @param int    $max      Лимит количества, 0 без лимита.
+ * @return string
+ */
+function os_cart_control_inner_html( $quantity, $label, $can_buy, $max ) {
+	$quantity = max( 0, (int) $quantity );
+	if ( $quantity < 1 ) {
+		return sprintf(
+			'<button class="btn btn--small" type="button" data-cart-add %1$s>%2$s</button>',
+			$can_buy ? '' : 'disabled',
+			esc_html( $label )
+		);
+	}
+
+	$minus_label = 1 === $quantity ? __( 'Удалить из корзины', 'os' ) : __( 'Уменьшить количество', 'os' );
+	$plus_off    = $max > 0 && $quantity >= $max;
+
+	ob_start();
+	?>
+	<div class="cart-qty__stepper">
+		<button class="cart-qty__btn" type="button" data-cart-minus aria-label="<?php echo esc_attr( $minus_label ); ?>">
+			<?php if ( 1 === $quantity ) : ?>
+				<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+					<path d="M4 7h16"></path>
+					<path d="M9 7V5h6v2"></path>
+					<path d="M7 7l1 13h8l1-13"></path>
+				</svg>
+			<?php else : ?>
+				<span aria-hidden="true">−</span>
+			<?php endif; ?>
+		</button>
+		<span class="cart-qty__value" data-cart-qty><?php echo esc_html( (string) $quantity ); ?></span>
+		<button class="cart-qty__btn" type="button" data-cart-plus aria-label="<?php echo esc_attr__( 'Увеличить количество', 'os' ); ?>" <?php disabled( $plus_off ); ?>>
+			<span aria-hidden="true">+</span>
+		</button>
+	</div>
+	<?php
+	return (string) ob_get_clean();
+}
+
+/**
+ * Ключ позиции корзины для простого товара.
+ *
+ * @param int $product_id ID товара.
+ * @return string
+ */
+function os_cart_item_key( $product_id ) {
+	$product_id = absint( $product_id );
+	if ( ! $product_id || ! function_exists( 'WC' ) || ! WC()->cart ) {
+		return '';
+	}
+
+	foreach ( WC()->cart->get_cart() as $key => $item ) {
+		$item_product_id   = isset( $item['product_id'] ) ? (int) $item['product_id'] : 0;
+		$item_variation_id = isset( $item['variation_id'] ) ? (int) $item['variation_id'] : 0;
+		if ( $item_variation_id === $product_id || ( $item_product_id === $product_id && ! $item_variation_id ) ) {
+			return (string) $key;
+		}
+	}
+
+	return '';
+}
+
+/**
+ * AJAX: добавить товар или выставить количество в корзине.
+ */
+function os_ajax_cart_update() {
+	check_ajax_referer( 'os_cart', 'nonce' );
+
+	if ( ! function_exists( 'WC' ) ) {
+		wp_send_json_error( array( 'message' => 'cart' ), 400 );
+	}
+
+	if ( ! WC()->cart ) {
+		wc_load_cart();
+	}
+
+	$product_id = isset( $_POST['product_id'] ) ? absint( wp_unslash( $_POST['product_id'] ) ) : 0;
+	$mode       = isset( $_POST['mode'] ) ? sanitize_key( wp_unslash( $_POST['mode'] ) ) : 'add';
+	$quantity   = isset( $_POST['quantity'] ) ? (int) wp_unslash( $_POST['quantity'] ) : 1;
+	$product    = $product_id ? wc_get_product( $product_id ) : null;
+
+	if ( ! $product instanceof WC_Product || ! $product->is_purchasable() ) {
+		wp_send_json_error( array( 'message' => 'product' ), 400 );
+	}
+
+	$parent_id     = $product_id;
+	$variation_id  = 0;
+	$variation     = array();
+	if ( $product->is_type( 'variation' ) ) {
+		$parent_id    = (int) $product->get_parent_id();
+		$variation_id = $product_id;
+		$variation    = $product->get_variation_attributes();
+	}
+
+	if ( 'set' === $mode ) {
+		$key = os_cart_item_key( $product_id );
+		if ( $quantity < 1 ) {
+			if ( $key ) {
+				WC()->cart->remove_cart_item( $key );
+			}
+		} elseif ( $key ) {
+			WC()->cart->set_quantity( $key, $quantity, true );
+		} else {
+			WC()->cart->add_to_cart( $parent_id, $quantity, $variation_id, $variation );
+		}
+	} else {
+		$quantity = max( 1, $quantity );
+		$added    = WC()->cart->add_to_cart( $parent_id, $quantity, $variation_id, $variation );
+		if ( ! $added ) {
+			wp_send_json_error( array( 'message' => 'add' ), 400 );
+		}
+	}
+
+	wp_send_json_success(
+		array(
+			'quantity'   => os_cart_item_quantity( $product_id ),
+			'cart_count' => (int) WC()->cart->get_cart_contents_count(),
+			'max'        => os_cart_control_max( $product ),
+		)
+	);
+}
+add_action( 'wp_ajax_os_cart_update', 'os_ajax_cart_update' );
+add_action( 'wp_ajax_nopriv_os_cart_update', 'os_ajax_cart_update' );
 
 /**
  * Поиск по витрине всегда идёт среди товаров.
@@ -2175,23 +2814,28 @@ function os_fitment_vehicle_meta_query( $vehicle ) {
 
 	$make  = isset( $vehicle['make'] ) ? (string) $vehicle['make'] : '';
 	$model = isset( $vehicle['model'] ) ? (string) $vehicle['model'] : '';
-	if ( '' === $make || '' === $model ) {
+	if ( '' === $make ) {
 		return null;
 	}
 
-	return array(
-		'relation' => 'AND',
+	$query = array(
 		array(
 			'key'     => '_os_fitment',
 			'value'   => '"make":"' . $make . '"',
 			'compare' => 'LIKE',
 		),
-		array(
+	);
+
+	if ( '' !== $model ) {
+		$query['relation'] = 'AND';
+		$query[]           = array(
 			'key'     => '_os_fitment',
 			'value'   => '"model":"' . $model . '"',
 			'compare' => 'LIKE',
-		),
-	);
+		);
+	}
+
+	return $query;
 }
 
 /**
@@ -2289,9 +2933,7 @@ function os_analog_card_html( $analog ) {
 		</div>
 		<div class="part-row__buy">
 			<strong><?php echo wp_kses_post( os_format_price_html( $analog->get_price() ) ); ?></strong>
-			<button class="btn btn--small" type="button" data-add-cart="<?php echo esc_attr( (string) $analog->get_id() ); ?>" <?php disabled( ! $analog_buy ); ?>>
-				<?php esc_html_e( 'В корзину', 'os' ); ?>
-			</button>
+			<?php echo os_cart_control_html( $analog, __( 'В корзину', 'os' ), $analog_buy ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 		</div>
 	</article>
 	<?php

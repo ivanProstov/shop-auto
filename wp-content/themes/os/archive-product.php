@@ -21,18 +21,43 @@ $vehicle = os_picker_current_vehicle();
 		<div>
 			<p class="eyebrow"><?php esc_html_e( 'Каталог', 'os' ); ?></p>
 			<h1><?php echo esc_html( $title ); ?></h1>
-			<?php if ( os_catalog_result_count_enabled() ) : ?>
-				<p><?php echo esc_html( sprintf( /* translators: %d product count */ __( '%d позиций на складе', 'os' ), $count ) ); ?></p>
-			<?php endif; ?>
 		</div>
+		<?php if ( os_fitment_enabled() ) : ?>
 		<div class="stock-car" data-stock-car>
 			<p data-stock-car-label><?php echo esc_html( $vehicle ? os_vehicle_label( $vehicle ) : __( 'Автомобиль не выбран', 'os' ) ); ?></p>
 			<div class="stock-car__actions">
-				<a class="btn btn--small" data-stock-car-action href="<?php echo esc_url( os_page_url( 'podbor-po-avto' ) ); ?>"><?php echo esc_html( $vehicle ? __( 'Сменить авто', 'os' ) : __( 'Выбрать авто', 'os' ) ); ?></a>
+				<button class="btn btn--small" type="button" data-stock-car-action data-vehicle-picker-open><?php echo esc_html( $vehicle ? __( 'Сменить авто', 'os' ) : __( 'Выбрать авто', 'os' ) ); ?></button>
 				<button class="btn btn--ghost btn--small" type="button" data-vehicle-reset<?php echo $vehicle ? '' : ' hidden'; ?>><?php esc_html_e( 'Сбросить авто', 'os' ); ?></button>
 			</div>
 		</div>
+		<?php endif; ?>
 	</section>
+	<?php if ( os_fitment_enabled() ) : ?>
+	<div class="vehicle-picker" data-vehicle-picker hidden>
+		<div class="vehicle-picker__overlay" data-vehicle-picker-close></div>
+		<div class="vehicle-picker__dialog" role="dialog" aria-modal="true" aria-labelledby="os-vehicle-picker-title">
+			<div class="vehicle-picker__head">
+				<div>
+					<p class="eyebrow"><?php esc_html_e( 'Подбор', 'os' ); ?></p>
+					<h2 id="os-vehicle-picker-title"><?php esc_html_e( 'Выберите автомобиль', 'os' ); ?></h2>
+				</div>
+				<button class="vehicle-picker__close" type="button" data-vehicle-picker-close><?php esc_html_e( 'Закрыть', 'os' ); ?></button>
+			</div>
+			<div class="finder" data-finder>
+				<?php
+				get_template_part(
+					'template-parts/vehicle',
+					'finder',
+					array(
+						'action'       => '',
+						'submit_label' => __( 'Применить', 'os' ),
+					)
+				);
+				?>
+			</div>
+		</div>
+	</div>
+	<?php endif; ?>
 	<div class="catalog-board">
 		<div class="catalog-board__rail">
 			<?php get_template_part( 'template-parts/category', 'nav' ); ?>
@@ -51,6 +76,7 @@ $vehicle = os_picker_current_vehicle();
 				</form>
 			<?php endif; ?>
 			<div class="parts-toolbar">
+				<?php get_template_part( 'template-parts/catalog', 'count', array( 'count' => $count ) ); ?>
 				<label class="parts-sort">
 					<span><?php esc_html_e( 'Сортировка', 'os' ); ?></span>
 					<select data-catalog-sort data-os-native-select aria-label="<?php esc_attr_e( 'Сортировка товаров', 'os' ); ?>">

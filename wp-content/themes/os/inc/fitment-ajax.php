@@ -1,6 +1,6 @@
 <?php
 /**
- * AJAX-обработчики применяемости и аналогов на карточке товара.
+ * AJAX-обработчики применяемости на карточке товара.
  *
  * @package Os
  */
@@ -45,42 +45,6 @@ function os_ajax_product_fitment() {
 }
 add_action( 'wp_ajax_os_product_fitment', 'os_ajax_product_fitment' );
 add_action( 'wp_ajax_nopriv_os_product_fitment', 'os_ajax_product_fitment' );
-
-/**
- * AJAX: порция аналогов для карточки товара.
- */
-function os_ajax_product_analogs() {
-	check_ajax_referer( 'os_product_analogs', 'nonce' );
-
-	$product_id = isset( $_POST['product_id'] ) ? absint( wp_unslash( $_POST['product_id'] ) ) : 0;
-	$product    = $product_id ? wc_get_product( $product_id ) : null;
-	if ( ! $product instanceof WC_Product || 'publish' !== $product->get_status() ) {
-		wp_send_json_error( array( 'message' => __( 'Товар не найден', 'os' ) ), 404 );
-	}
-
-	$offset = isset( $_POST['offset'] ) ? absint( wp_unslash( $_POST['offset'] ) ) : 0;
-	$limit  = isset( $_POST['limit'] ) ? absint( wp_unslash( $_POST['limit'] ) ) : os_analog_ajax_limit();
-	$limit  = max( 1, min( os_analog_ajax_limit(), $limit ) );
-	$total  = count( os_product_analog_ids( $product ) );
-	$rows   = os_product_analogs( $product, $limit, $offset );
-	$html   = '';
-	foreach ( $rows as $analog ) {
-		$html .= os_analog_card_html( $analog );
-	}
-
-	$shown = min( $total, $offset + count( $rows ) );
-	wp_send_json_success(
-		array(
-			'html'     => $html,
-			'total'    => $total,
-			'offset'   => $offset,
-			'shown'    => $shown,
-			'has_more' => $shown < $total,
-		)
-	);
-}
-add_action( 'wp_ajax_os_product_analogs', 'os_ajax_product_analogs' );
-add_action( 'wp_ajax_nopriv_os_product_analogs', 'os_ajax_product_analogs' );
 
 /**
  * AJAX: модели и поколения справочника для метабокса применяемости.

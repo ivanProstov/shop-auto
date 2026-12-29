@@ -461,7 +461,7 @@ function os_part_kind_admin_field() {
 			'value'       => $current,
 			'options'     => $options,
 			'desc_tip'    => true,
-			'description' => __( 'Список берётся из справочника «Типы деталей». Используется при подборе аналогов.', 'os' ),
+			'description' => __( 'Список берётся из справочника «Типы деталей».', 'os' ),
 		)
 	);
 }

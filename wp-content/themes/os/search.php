@@ -6,6 +6,8 @@
  */
 
 get_header();
+
+$count = (int) $wp_query->found_posts;
 ?>
 <main id="main" class="wrap parts-page">
 	<?php os_breadcrumbs(); ?>
@@ -23,11 +25,14 @@ get_header();
 			</h1>
 		</div>
 	</section>
-	<div class="parts-shell">
-		<aside class="parts-side">
+	<div class="parts-shell" data-catalog-results>
+		<aside class="parts-side" data-catalog-side>
 			<?php get_template_part( 'template-parts/catalog', 'filters' ); ?>
 		</aside>
 		<section class="parts-main">
+			<div class="parts-toolbar">
+				<?php get_template_part( 'template-parts/catalog', 'count', array( 'count' => $count ) ); ?>
+			</div>
 			<?php if ( have_posts() ) : ?>
 				<div class="parts-list">
 					<?php

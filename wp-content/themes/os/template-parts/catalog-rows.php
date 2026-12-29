@@ -49,6 +49,6 @@ $qty      = $product->managing_stock() ? max( 0, (int) $product->get_stock_quant
 	</div>
 	<div class="part-row__buy">
 		<strong><?php echo wp_kses_post( os_format_price_html( $product->get_price() ) ); ?></strong>
-		<a class="btn btn--small" href="<?php echo esc_url( $url ); ?>"><?php esc_html_e( 'Открыть', 'os' ); ?></a>
+		<?php echo os_loop_action_button_html( $product ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 	</div>
 </article>

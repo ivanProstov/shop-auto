@@ -30,9 +30,10 @@ $featured   = new WP_Query(
 		<div class="wrap hero__content">
 			<div class="hero__copy">
 				<p class="eyebrow"><?php esc_html_e( 'Интернет-магазин автозапчастей', 'os' ); ?></p>
-				<h1><?php esc_html_e( 'Подбор по авто, артикулу и VIN', 'os' ); ?></h1>
+				<h1><?php echo esc_html( os_fitment_enabled() ? __( 'Подбор по авто, артикулу и VIN', 'os' ) : __( 'Поиск по названию и артикулу', 'os' ) ); ?></h1>
 				<p class="hero__lead"><?php esc_html_e( 'Каталог для частных машин и автопарков: оригинал, аналоги, склад и срок отгрузки в одной карточке.', 'os' ); ?></p>
 			</div>
+			<?php if ( os_fitment_enabled() ) : ?>
 			<div class="finder" data-finder>
 				<div class="finder__tabs">
 					<button type="button" class="is-active" data-finder-tab="car"><?php esc_html_e( 'По автомобилю', 'os' ); ?></button>
@@ -50,6 +51,15 @@ $featured   = new WP_Query(
 					<button class="btn" type="submit"><?php esc_html_e( 'Открыть гараж', 'os' ); ?></button>
 				</form>
 			</div>
+			<?php else : ?>
+			<div class="finder">
+				<form data-finder-sku action="<?php echo esc_url( home_url( '/' ) ); ?>" method="get" data-search-reset="<?php echo esc_url( os_shop_url() ); ?>">
+					<input type="hidden" name="post_type" value="product">
+					<label class="field"><?php esc_html_e( 'Название или артикул', 'os' ); ?><input type="search" name="s" placeholder="<?php esc_attr_e( 'Поиск по названию, описанию или артикулу', 'os' ); ?>"></label>
+					<button class="btn" type="submit"><?php esc_html_e( 'Найти', 'os' ); ?></button>
+				</form>
+			</div>
+			<?php endif; ?>
 		</div>
 	</section>
 

@@ -9,6 +9,11 @@
 
 defined( 'ABSPATH' ) || exit;
 
+if ( ! os_fitment_enabled() ) {
+	wp_safe_redirect( home_url( '/' ) );
+	exit;
+}
+
 get_header();
 
 if ( have_posts() ) {

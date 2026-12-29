@@ -5,8 +5,9 @@
  * @package Os
  */
 
-$brands = os_picker_brands();
-$action = isset( $args['action'] ) ? $args['action'] : os_shop_url();
+$brands       = os_picker_brands();
+$action       = isset( $args['action'] ) ? $args['action'] : os_shop_url();
+$submit_label = isset( $args['submit_label'] ) ? $args['submit_label'] : __( 'Подобрать', 'os' );
 ?>
 <form data-finder-car action="<?php echo esc_url( $action ); ?>" method="get">
 	<label class="field"><?php esc_html_e( 'Марка', 'os' ); ?>
@@ -18,17 +19,17 @@ $action = isset( $args['action'] ) ? $args['action'] : os_shop_url();
 		</select>
 	</label>
 	<label class="field"><?php esc_html_e( 'Модель', 'os' ); ?>
-		<select name="model_name" data-model required disabled>
+		<select name="model_name" data-model disabled>
 			<option value=""><?php esc_html_e( 'Модель', 'os' ); ?></option>
 		</select>
 	</label>
 	<label class="field"><?php esc_html_e( 'Поколение', 'os' ); ?>
-		<select name="generation" data-generation required disabled>
+		<select name="generation" data-generation disabled>
 			<option value=""><?php esc_html_e( 'Поколение', 'os' ); ?></option>
 		</select>
 	</label>
 	<label class="field"><?php esc_html_e( 'Год', 'os' ); ?>
-		<select name="vehicle_year" data-year required disabled>
+		<select name="vehicle_year" data-year disabled>
 			<option value=""><?php esc_html_e( 'Год', 'os' ); ?></option>
 		</select>
 	</label>
@@ -49,5 +50,5 @@ $action = isset( $args['action'] ) ? $args['action'] : os_shop_url();
 	</label>
 	<input type="hidden" name="vehicle_id" data-vehicle-id value="">
 	<input type="hidden" name="fit" value="1">
-	<button class="btn" type="submit"><?php esc_html_e( 'Подобрать', 'os' ); ?></button>
+	<button class="btn" type="submit"><?php echo esc_html( $submit_label ); ?></button>
 </form>

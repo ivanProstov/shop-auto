@@ -13,6 +13,7 @@ $os_inc = get_template_directory() . '/inc/';
 
 require_once $os_inc . 'mock-data.php';
 require_once $os_inc . 'template-tags.php';
+require_once $os_inc . 'theme-settings.php';
 require_once $os_inc . 'vehicles.php';
 require_once $os_inc . 'fitment-table.php';
 require_once $os_inc . 'fitment.php';
@@ -26,3 +27,5 @@ require_once $os_inc . 'fitment-admin.php';
 require_once $os_inc . 'fitment-xlsx.php';
 require_once $os_inc . 'part-kind-admin.php';
 require_once $os_inc . 'oem-admin.php';
+require_once $os_inc . 'crosses.php';
+require_once $os_inc . 'crosses-admin.php';
