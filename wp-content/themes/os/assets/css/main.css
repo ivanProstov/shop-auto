@@ -813,9 +813,14 @@ body.search ::selection,
 .btn:disabled,
 .btn.is-need-choice,
 .btn:disabled:hover,
-.btn.is-need-choice:hover {
+.btn.is-need-choice:hover,
+.btn:disabled:active,
+.btn.is-need-choice:active {
   transform: none;
   box-shadow: none;
+  background: #e7e0d4;
+  color: var(--muted);
+  cursor: not-allowed;
 }
 .btn--dark { background: var(--graphite); color: #fff; }
 .btn--dark:hover { background: #1c1e22; color: #fff; }
@@ -1308,6 +1313,7 @@ body.search ::selection,
 .product__media img { width: 100%; height: 100%; object-fit: contain; padding: 12px; }
 .product__body { padding: 14px; display: grid; gap: 6px; }
 .product__meta, .product__sku, .product__stock, .product__eta { color: var(--muted); font-size: 13px; }
+.product__eta:empty { display: none; }
 .product h2 { font-size: 16px; font-family: var(--sans); font-weight: 700; }
 .product__price { font-weight: 800; font-size: 22px; white-space: nowrap; }
 

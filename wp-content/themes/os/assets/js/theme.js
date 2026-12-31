@@ -1854,7 +1854,7 @@
           buyControl.innerHTML = '<button class="btn is-need-choice" type="button" disabled data-can-buy="0">Выберите вариант</button>';
           return;
         }
-        var canBuy = !!(variation.is_purchasable && variation.is_in_stock);
+        var canBuy = !!(variation.is_purchasable && variation.is_in_stock && variation.has_price);
         var variationId = String(variation.variation_id);
         var qty = Object.prototype.hasOwnProperty.call(cartQtyByProduct, variationId)
           ? cartQtyByProduct[variationId]
@@ -1862,7 +1862,7 @@
         buyControl.setAttribute("data-product-id", variationId);
         buyControl.setAttribute("data-can-buy", canBuy ? "1" : "0");
         buyControl.setAttribute("data-max", String(variation.cart_max || 0));
-        buyControl.innerHTML = cartControlInnerHtml(qty, "Добавить в корзину", canBuy, variation.cart_max || 0);
+        buyControl.innerHTML = cartControlInnerHtml(qty, "В корзину", canBuy, variation.cart_max || 0);
         return;
       }
       if (!buyButton) return;
@@ -1873,11 +1873,11 @@
         buyButton.textContent = "Выберите вариант";
         return;
       }
-      var canBuyFallback = !!(variation.is_purchasable && variation.is_in_stock);
+      var canBuyFallback = !!(variation.is_purchasable && variation.is_in_stock && variation.has_price);
       buyButton.disabled = !canBuyFallback;
       buyButton.setAttribute("data-can-buy", canBuyFallback ? "1" : "0");
       buyButton.classList.remove("is-need-choice");
-      buyButton.textContent = "Добавить в корзину";
+      buyButton.textContent = "В корзину";
     }
 
     function paintVariation(variation) {
@@ -1911,7 +1911,7 @@
         node.textContent = variation.stock_label || (variation.is_in_stock ? "В наличии" : "Под заказ");
         node.classList.toggle("is-wait", !variation.is_in_stock);
       });
-      if (etaNode) etaNode.textContent = variation.is_in_stock ? "сегодня со склада" : "поставка 2–3 дня";
+      if (etaNode) etaNode.textContent = variation.has_price ? (variation.is_in_stock ? "сегодня со склада" : "поставка 2–3 дня") : "";
       if (priceNode && variation.price_html) priceNode.innerHTML = variation.price_html;
       if (variationInput) variationInput.value = String(variation.variation_id);
       if (cartFormVar) {
@@ -2036,6 +2036,37 @@
   function paintWishlistCount(count) {
     var node = document.querySelector("[data-wishlist-count]");
     if (node) node.textContent = String(count);
+    var summary = document.querySelector("[data-wishlist-summary]");
+    if (!summary) return;
+    var limit = (window.osTheme && osTheme.wishlistLimit) || 50;
+    if (count > 0) {
+      var template = (osTheme && osTheme.wishlistSummary) || "%1$d из %2$d товаров";
+      summary.textContent = template.replace("%1$d", String(count)).replace("%2$d", String(limit));
+    } else {
+      summary.textContent = (osTheme && osTheme.wishlistEmptySummary) || ("Можно сохранить до " + limit + " товаров.");
+    }
+  }
+
+  function showWishlistNotice(message) {
+    var toast = document.querySelector("[data-wishlist-toast]");
+    if (!toast) {
+      toast = document.createElement("div");
+      toast.className = "wishlist-toast";
+      toast.setAttribute("data-wishlist-toast", "");
+      toast.setAttribute("role", "status");
+      document.body.appendChild(toast);
+    }
+    toast.textContent = message;
+    toast.hidden = false;
+    window.clearTimeout(showWishlistNotice.timer);
+    showWishlistNotice.timer = window.setTimeout(function () {
+      toast.hidden = true;
+    }, 4200);
+  }
+
+  function wishlistErrorMessage(data) {
+    if (data && data.data && data.data.message) return data.data.message;
+    return (window.osTheme && osTheme.wishlistLimitMessage) || "Не удалось обновить избранное";
   }
 
   function toggleWishlist(productId) {
@@ -2051,29 +2082,36 @@
     }).then(function (response) { return response.json(); });
   }
 
-  var wishButton = document.querySelector("[data-wishlist]");
-  if (wishButton) {
-    wishButton.addEventListener("click", function () {
-      if (!window.osTheme || !osTheme.ajaxUrl) return;
-      wishButton.disabled = true;
-      toggleWishlist(wishButton.getAttribute("data-product-id") || "")
-        .then(function (data) {
-          if (!data || !data.success) throw new Error("wishlist");
-          var on = !!(data.data && data.data.inWishlist);
-          wishButton.classList.toggle("is-active", on);
-          wishButton.setAttribute("aria-pressed", String(on));
-          wishButton.textContent = (data.data && data.data.label) || (on ? "В избранном" : "Добавить в избранное");
-          paintWishlistCount((data.data && data.data.count) || 0);
-          wishButton.classList.remove("is-switching");
-          void wishButton.offsetWidth;
-          wishButton.classList.add("is-switching");
-          window.setTimeout(function () { wishButton.classList.remove("is-switching"); }, 260);
-        })
-        .finally(function () {
-          wishButton.disabled = false;
-        });
-    });
-  }
+  document.addEventListener("click", function (event) {
+    var wishButton = event.target.closest("[data-wishlist]");
+    if (!wishButton) return;
+    if (!window.osTheme || !osTheme.ajaxUrl) return;
+    wishButton.disabled = true;
+    toggleWishlist(wishButton.getAttribute("data-product-id") || "")
+      .then(function (data) {
+        if (!data || !data.success) {
+          showWishlistNotice(wishlistErrorMessage(data));
+          throw new Error("wishlist");
+        }
+        var on = !!(data.data && data.data.inWishlist);
+        var onLabel = wishButton.getAttribute("data-wishlist-on") || "В избранном";
+        var offLabel = wishButton.getAttribute("data-wishlist-off") || "Добавить в избранное";
+        wishButton.classList.toggle("is-active", on);
+        wishButton.setAttribute("aria-pressed", String(on));
+        wishButton.textContent = wishButton.hasAttribute("data-wishlist-on")
+          ? (on ? onLabel : offLabel)
+          : ((data.data && data.data.label) || (on ? onLabel : offLabel));
+        paintWishlistCount((data.data && data.data.count) || 0);
+        wishButton.classList.remove("is-switching");
+        void wishButton.offsetWidth;
+        wishButton.classList.add("is-switching");
+        window.setTimeout(function () { wishButton.classList.remove("is-switching"); }, 260);
+      })
+      .catch(function () {})
+      .finally(function () {
+        wishButton.disabled = false;
+      });
+  });
 
   document.querySelectorAll("[data-wishlist-remove]").forEach(function (button) {
     button.addEventListener("click", function () {
@@ -2081,8 +2119,20 @@
       button.disabled = true;
       toggleWishlist(button.getAttribute("data-product-id") || "")
         .then(function (data) {
-          if (!data || !data.success) throw new Error("wishlist");
-          window.location.reload();
+          if (!data || !data.success) {
+            showWishlistNotice(wishlistErrorMessage(data));
+            throw new Error("wishlist");
+          }
+          var row = button.closest("[data-wishlist-row]");
+          if (row) row.remove();
+          var list = document.querySelector("[data-wishlist-list]");
+          var empty = document.querySelector("[data-wishlist-empty]");
+          var count = (data.data && data.data.count) || 0;
+          paintWishlistCount(count);
+          if (list && !list.querySelector("[data-wishlist-row]")) {
+            list.hidden = true;
+            if (empty) empty.hidden = false;
+          }
         })
         .catch(function () {
           button.disabled = false;
@@ -2665,4 +2715,415 @@
     if (event.target.closest(".os-select") || event.target.closest(".os-select__panel")) return;
     closeSelectPanels();
   });
+
+  var cartScrollKey = "osCartScroll";
+
+  function rememberCartScroll() {
+    try {
+      if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+      sessionStorage.setItem(cartScrollKey, String(window.pageYOffset || 0));
+    } catch (error) {}
+  }
+
+  function readCartScroll() {
+    try {
+      var raw = sessionStorage.getItem(cartScrollKey);
+      if (raw === null) return null;
+      var top = parseInt(raw, 10);
+      return isNaN(top) ? null : top;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function restoreCartScroll() {
+    var top = readCartScroll();
+    if (top === null) return;
+    window.scrollTo(0, top);
+  }
+
+  function clearCartScroll() {
+    try {
+      sessionStorage.removeItem(cartScrollKey);
+    } catch (error) {}
+  }
+
+  var cartPageRequest = 0;
+  var cartToastsReady = false;
+
+  function cartBoard() {
+    return document.querySelector(".cart-board");
+  }
+
+  function replaceCartBoard(html) {
+    var nextDoc = new DOMParser().parseFromString(html, "text/html");
+    var nextBoard = nextDoc.querySelector(".cart-board");
+    var board = cartBoard();
+    if (!nextBoard || !board) return false;
+    board.innerHTML = nextBoard.innerHTML;
+    var nextCount = nextDoc.querySelector("[data-cart-count]");
+    if (nextCount) paintCartCount(parseInt(nextCount.textContent, 10) || 0);
+    syncCartSelection();
+    initCartToasts();
+    return true;
+  }
+
+  function finishCartRefresh(board, pageY) {
+    if (board) board.removeAttribute("aria-busy");
+    window.scrollTo(0, pageY);
+  }
+
+  function fallbackCartSubmit(form) {
+    rememberCartScroll();
+    HTMLFormElement.prototype.submit.call(form);
+  }
+
+  function refreshCartHtml(url, options) {
+    var board = cartBoard();
+    if (!board) {
+      window.location.href = url;
+      return;
+    }
+    var requestId = ++cartPageRequest;
+    var pageY = window.scrollY;
+    board.setAttribute("aria-busy", "true");
+    fetch(url, options).then(function (response) {
+      if (requestId !== cartPageRequest) return null;
+      if (!response.ok) throw new Error("cart");
+      return response.text();
+    }).then(function (html) {
+      if (!html || requestId !== cartPageRequest) return;
+      if (!replaceCartBoard(html)) {
+        window.location.href = url;
+        return;
+      }
+      finishCartRefresh(cartBoard(), pageY);
+    }).catch(function () {
+      if (requestId !== cartPageRequest) return;
+      window.location.href = url;
+    });
+  }
+
+  function refreshCartPage(form, submitter) {
+    var board = cartBoard();
+    if (!board || !form) {
+      fallbackCartSubmit(form);
+      return;
+    }
+    var updateButton = form.querySelector('[name="update_cart"]');
+    if (updateButton) updateButton.disabled = false;
+    var data = new FormData(form);
+    if (submitter && submitter.name) data.set(submitter.name, submitter.value);
+    if (form.classList.contains("woocommerce-cart-form") && !data.has("update_cart")) {
+      data.set("update_cart", "1");
+    }
+    var requestId = ++cartPageRequest;
+    var pageY = window.scrollY;
+    var action = form.getAttribute("action") || window.location.href;
+    board.setAttribute("aria-busy", "true");
+    fetch(action, {
+      method: "POST",
+      credentials: "same-origin",
+      redirect: "follow",
+      headers: { "X-Requested-With": "os-cart" },
+      body: data
+    }).then(function (response) {
+      if (requestId !== cartPageRequest) return null;
+      if (!response.ok) throw new Error("cart");
+      return response.text();
+    }).then(function (html) {
+      if (!html || requestId !== cartPageRequest) return;
+      if (!replaceCartBoard(html)) {
+        fallbackCartSubmit(form);
+        return;
+      }
+      finishCartRefresh(cartBoard(), pageY);
+    }).catch(function () {
+      if (requestId !== cartPageRequest) return;
+      fallbackCartSubmit(form);
+    });
+  }
+
+  function submitCartPageForm(form) {
+    refreshCartPage(form);
+  }
+
+  if (document.body.classList.contains("woocommerce-cart")) {
+    restoreCartScroll();
+    if (window.jQuery) window.jQuery.scroll_to_notices = function () {};
+    document.addEventListener("submit", function (event) {
+      if (!event.target.matches(".woocommerce-cart-form, .cart-order__coupon")) return;
+      event.preventDefault();
+      refreshCartPage(event.target, event.submitter);
+    });
+    document.addEventListener("click", function (event) {
+      if (event.defaultPrevented || event.button !== 0) return;
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      var couponLink = event.target.closest("a.woocommerce-remove-coupon");
+      var pagerLink = event.target.closest(".cart-pagination a");
+      var link = couponLink || pagerLink;
+      if (!link) return;
+      event.preventDefault();
+      refreshCartHtml(link.href, {
+        credentials: "same-origin",
+        redirect: "follow",
+        headers: { "X-Requested-With": "os-cart" }
+      });
+    });
+  }
+
+  document.addEventListener("click", function (event) {
+    var minusButton = event.target.closest("[data-cart-page-minus]");
+    var plusButton = event.target.closest("[data-cart-page-plus]");
+    if (!minusButton && !plusButton) return;
+    var wrap = event.target.closest("[data-cart-page-qty]");
+    var form = event.target.closest(".woocommerce-cart-form");
+    var input = wrap && wrap.querySelector("input");
+    if (!wrap || !form || !input) return;
+    var current = parseInt(input.value, 10) || 0;
+    var min = input.min === "" ? 0 : parseInt(input.min, 10);
+    var max = input.max === "" ? 0 : parseInt(input.max, 10);
+    var next = plusButton ? current + 1 : current - 1;
+    if (next < min) next = min;
+    if (max > 0 && next > max) next = max;
+    if (next === current) return;
+    input.value = String(next);
+    submitCartPageForm(form);
+  });
+
+  document.addEventListener("change", function (event) {
+    var input = event.target.closest("[data-cart-page-qty] input");
+    var form = event.target.closest(".woocommerce-cart-form");
+    if (input && form) {
+      submitCartPageForm(form);
+      return;
+    }
+    if (event.target.matches("[data-cart-select]")) {
+      syncCartSelection(event.target.closest(".woocommerce-cart-form"));
+    }
+  });
+
+  function cartPageForm() {
+    return document.querySelector(".woocommerce-cart-form");
+  }
+
+  function selectedCartInputs(form) {
+    return Array.prototype.slice.call((form || cartPageForm() || document).querySelectorAll("[data-cart-select]:checked"));
+  }
+
+  function syncCartSelection(form) {
+    form = form || cartPageForm();
+    if (!form) return;
+    var items = form.querySelectorAll("[data-cart-select]");
+    var checked = form.querySelectorAll("[data-cart-select]:checked");
+    var selectAll = form.querySelector("[data-cart-select-all]");
+    var deleteButton = form.querySelector("[data-cart-delete-selected]");
+    if (selectAll) {
+      selectAll.checked = items.length > 0 && checked.length === items.length;
+      selectAll.indeterminate = checked.length > 0 && checked.length < items.length;
+    }
+    if (deleteButton) deleteButton.disabled = checked.length === 0;
+  }
+
+  function removeCartRows(form, keys) {
+    if (!form || !keys.length) return;
+    keys.forEach(function (key) {
+      var row = form.querySelector('[data-cart-key="' + key + '"]');
+      var input = row && row.querySelector("[data-cart-page-qty] input");
+      if (input) input.value = "0";
+    });
+    submitCartPageForm(form);
+  }
+
+  document.addEventListener("click", function (event) {
+    var form = event.target.closest(".woocommerce-cart-form");
+    if (!form) return;
+    if (event.target.closest("[data-cart-delete-selected]")) {
+      removeCartRows(form, selectedCartInputs(form).map(function (input) { return input.value; }));
+      return;
+    }
+    var removeButton = event.target.closest("[data-cart-remove]");
+    if (!removeButton) return;
+    var row = removeButton.closest("[data-cart-key]");
+    if (row) removeCartRows(form, [row.getAttribute("data-cart-key")]);
+  });
+
+  document.addEventListener("change", function (event) {
+    if (!event.target.matches("[data-cart-select-all]")) return;
+    var form = event.target.closest(".woocommerce-cart-form");
+    if (!form) return;
+    form.querySelectorAll("[data-cart-select]").forEach(function (input) {
+      input.checked = event.target.checked;
+    });
+    syncCartSelection(form);
+  });
+
+  syncCartSelection();
+
+  function dismissCartToast(notice) {
+    if (!notice || notice.classList.contains("is-leaving")) return;
+    notice.classList.add("is-leaving");
+    window.setTimeout(function () {
+      var wrapper = notice.parentElement;
+      notice.remove();
+      if (wrapper && !wrapper.children.length) wrapper.remove();
+    }, 220);
+  }
+
+  function placeCartToasts() {
+    var wrapper = document.querySelector(".cart-board .woocommerce-notices-wrapper");
+    var header = document.getElementById("header");
+    if (!wrapper || !header) return;
+    wrapper.style.top = Math.round(header.getBoundingClientRect().bottom + 12) + "px";
+  }
+
+  function initCartToasts() {
+    if (!document.body.classList.contains("woocommerce-cart")) return;
+    placeCartToasts();
+    if (!cartToastsReady) {
+      window.addEventListener("resize", placeCartToasts);
+      cartToastsReady = true;
+    }
+    document.querySelectorAll(".woocommerce-notices-wrapper .woocommerce-message, .woocommerce-notices-wrapper .woocommerce-error, .woocommerce-notices-wrapper .woocommerce-info").forEach(function (notice) {
+      if (notice.querySelector("[data-cart-toast-close]")) return;
+      notice.classList.add("cart-toast");
+      notice.focus = function () {
+        HTMLElement.prototype.focus.call(notice, { preventScroll: true });
+      };
+      notice.addEventListener("focus", function () {
+        window.setTimeout(function () {
+          notice.blur();
+          restoreCartScroll();
+        }, 0);
+      });
+      if (document.activeElement === notice) notice.blur();
+      var close = document.createElement("button");
+      close.type = "button";
+      close.className = "cart-toast__close";
+      close.setAttribute("data-cart-toast-close", "");
+      close.setAttribute("aria-label", "Закрыть");
+      close.textContent = "×";
+      notice.appendChild(close);
+      if (notice.classList.contains("woocommerce-message") || notice.classList.contains("woocommerce-info")) {
+        window.setTimeout(function () {
+          dismissCartToast(notice);
+        }, 6000);
+      }
+    });
+  }
+
+  document.addEventListener("click", function (event) {
+    var close = event.target.closest("[data-cart-toast-close]");
+    if (!close) return;
+    dismissCartToast(close.closest(".cart-toast"));
+  });
+
+  initCartToasts();
+  if (document.body.classList.contains("woocommerce-cart") && readCartScroll() !== null) {
+    restoreCartScroll();
+    window.addEventListener("load", restoreCartScroll);
+    window.setTimeout(function () {
+      restoreCartScroll();
+      clearCartScroll();
+    }, 650);
+  }
+
+  function quickCheckoutRoot() {
+    return document.querySelector("[data-quick-checkout]");
+  }
+
+  function openQuickCheckout() {
+    var root = quickCheckoutRoot();
+    if (!root) return;
+    root.hidden = false;
+    document.body.classList.add("quick-checkout-open");
+    var nameInput = root.querySelector('[name="name"]');
+    var phoneInput = root.querySelector('[name="phone"]');
+    var focusNode = nameInput && !nameInput.value ? nameInput : phoneInput;
+    if (focusNode) focusNode.focus();
+  }
+
+  function closeQuickCheckout() {
+    var root = quickCheckoutRoot();
+    if (!root) return;
+    root.hidden = true;
+    document.body.classList.remove("quick-checkout-open");
+  }
+
+  function setQuickCheckoutError(message) {
+    var errorNode = document.querySelector("[data-quick-checkout-error]");
+    if (!errorNode) return;
+    errorNode.hidden = !message;
+    errorNode.textContent = message || "";
+  }
+
+  document.addEventListener("click", function (event) {
+    if (event.target.closest("[data-quick-checkout-open]")) {
+      event.preventDefault();
+      openQuickCheckout();
+      return;
+    }
+    if (event.target.closest("[data-quick-checkout-close]")) {
+      closeQuickCheckout();
+    }
+  });
+
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape") closeQuickCheckout();
+  });
+
+  document.addEventListener("submit", function (event) {
+    var form = event.target.closest("[data-quick-checkout-form]");
+    if (!form) return;
+    event.preventDefault();
+    if (!window.osTheme || !osTheme.ajaxUrl || !osTheme.quickCheckoutNonce) return;
+
+    var name = (form.querySelector('[name="name"]') || {}).value || "";
+    var phone = (form.querySelector('[name="phone"]') || {}).value || "";
+    var submit = form.querySelector('[type="submit"]');
+    name = String(name).trim();
+    phone = String(phone).trim();
+
+    if (!name) {
+      setQuickCheckoutError("Укажите имя.");
+      return;
+    }
+    if (phone.replace(/\D+/g, "").length < 7) {
+      setQuickCheckoutError("Укажите телефон.");
+      return;
+    }
+
+    setQuickCheckoutError("");
+    if (submit) submit.disabled = true;
+
+    var body = new URLSearchParams();
+    body.set("action", "os_quick_checkout");
+    body.set("nonce", osTheme.quickCheckoutNonce);
+    body.set("name", name);
+    body.set("phone", phone);
+
+    fetch(osTheme.ajaxUrl, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8" },
+      body: body.toString()
+    }).then(function (response) {
+      return response.json();
+    }).then(function (payload) {
+      if (payload && payload.success && payload.data && payload.data.redirect) {
+        window.location.href = payload.data.redirect;
+        return;
+      }
+      var message = payload && payload.data && payload.data.message ? payload.data.message : "Не удалось оформить заказ.";
+      setQuickCheckoutError(message);
+      if (submit) submit.disabled = false;
+    }).catch(function () {
+      setQuickCheckoutError("Не удалось оформить заказ.");
+      if (submit) submit.disabled = false;
+    });
+  });
+
+  if (window.osTheme && osTheme.quickCheckout && osTheme.quickCheckoutOpen) {
+    openQuickCheckout();
+  }
 })();

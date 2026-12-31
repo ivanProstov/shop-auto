@@ -32,10 +32,10 @@ get_header();
 		$grouped_children  = $is_grouped ? os_grouped_child_products( $product ) : array();
 		$external_url      = $is_external ? $product->get_product_url() : '';
 		$external_label    = $is_external && $product->get_button_text() ? $product->get_button_text() : __( 'Перейти на сайт партнёра', 'os' );
-		$can_buy           = ! $is_variable && ! $is_grouped && ! $is_external && $product->is_purchasable() && $product->is_in_stock();
+		$can_buy           = ! $is_variable && ! $is_grouped && ! $is_external && $product->is_purchasable() && $product->is_in_stock() && ! os_price_is_empty( $product->get_price() );
 		if ( $is_grouped ) {
 			foreach ( $grouped_children as $child ) {
-				if ( $child->is_purchasable() && $child->is_in_stock() ) {
+				if ( $child->is_purchasable() && $child->is_in_stock() && ! os_price_is_empty( $child->get_price() ) ) {
 					$can_buy = true;
 					break;
 				}
@@ -165,7 +165,7 @@ get_header();
 										<tbody>
 											<?php foreach ( $grouped_children as $child ) : ?>
 												<?php
-												$child_buy = $child->is_purchasable() && $child->is_in_stock();
+												$child_buy = $child->is_purchasable() && $child->is_in_stock() && ! os_price_is_empty( $child->get_price() );
 												$child_sku = $child->get_sku() ? $child->get_sku() : (string) $child->get_id();
 												?>
 												<tr data-grouped-child="<?php echo esc_attr( (string) $child->get_id() ); ?>" data-can-buy="<?php echo $child_buy ? '1' : '0'; ?>">
@@ -214,21 +214,23 @@ get_header();
 				</div>
 				<aside class="sku-buy" itemprop="offers" itemscope itemtype="https://schema.org/Offer">
 					<p class="eyebrow"><?php esc_html_e( 'Предложения', 'os' ); ?></p>
-					<p class="sku-buy__stock" data-product-stock-badge><?php echo esc_html( $stock_label ); ?></p>
-					<p class="sku-buy__eta" data-product-eta>
-						<?php
-						if ( $is_variable ) {
-							esc_html_e( 'цена и наличие после выбора', 'os' );
-						} elseif ( $is_external ) {
-							esc_html_e( 'покупка на сайте партнёра', 'os' );
-						} elseif ( $is_grouped ) {
-							esc_html_e( 'позиции комплекта можно взять отдельно', 'os' );
-						} else {
-							echo esc_html( $product->is_in_stock() ? __( 'сегодня со склада', 'os' ) : __( 'поставка 2–3 дня', 'os' ) );
-						}
-						?>
-					</p>
+					<p class="sku-buy__stock<?php echo ( ! $is_variable && ! $is_external && ( ! $product->is_in_stock() || os_price_is_empty( $product->get_price() ) ) ) ? ' is-wait' : ''; ?>" data-product-stock-badge><?php echo esc_html( $stock_label ); ?></p>
+					<?php
+					$eta_text = '';
+					if ( $is_variable ) {
+						$eta_text = __( 'цена и наличие после выбора', 'os' );
+					} elseif ( $is_external ) {
+						$eta_text = __( 'покупка на сайте партнёра', 'os' );
+					} elseif ( $is_grouped ) {
+						$eta_text = __( 'позиции комплекта можно взять отдельно', 'os' );
+					} else {
+						$eta_text = os_product_eta_label( $product );
+					}
+					?>
+					<p class="sku-buy__eta" data-product-eta><?php echo esc_html( $eta_text ); ?></p>
+					<?php if ( $is_variable || $is_grouped || $is_external || ! os_price_is_empty( $product->get_price() ) ) : ?>
 					<strong class="sku-buy__price" data-product-price><?php echo wp_kses_post( os_product_card_price_html( $product ) ); ?></strong>
+					<?php endif; ?>
 					<meta itemprop="priceCurrency" content="<?php echo esc_attr( get_woocommerce_currency() ); ?>">
 					<p><?php echo esc_html( $is_external ? __( 'Оплата и доставка на стороне партнёра.', 'os' ) : __( 'Склад Москва, Рябиновая 26. Самовывоз в день заказа.', 'os' ) ); ?></p>
 					<?php if ( $is_external ) : ?>
@@ -259,7 +261,7 @@ get_header();
 							data-cart-control
 							data-product-id=""
 							data-max="0"
-							data-label="<?php echo esc_attr__( 'Добавить в корзину', 'os' ); ?>"
+							data-label="<?php echo esc_attr__( 'В корзину', 'os' ); ?>"
 							data-can-buy="0"
 						>
 							<button class="btn is-need-choice" type="button" disabled data-can-buy="0"><?php esc_html_e( 'Выберите вариант', 'os' ); ?></button>
@@ -268,7 +270,7 @@ get_header();
 					</form>
 					<?php else : ?>
 					<div class="sku-cart">
-						<?php echo os_cart_control_html( $product, __( 'Добавить в корзину', 'os' ), $can_buy ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+						<?php echo os_cart_control_html( $product, __( 'В корзину', 'os' ), $can_buy ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 						<p class="sku-buy__note" data-cart-note hidden></p>
 					</div>
 					<?php endif; ?>

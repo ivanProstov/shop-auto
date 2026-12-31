@@ -15,7 +15,6 @@ $wishlist_products = os_wishlist_products();
 			$wishlist_sku   = $wishlist_product->get_sku() ? $wishlist_product->get_sku() : (string) $wishlist_product->get_id();
 			$wishlist_oem   = os_product_oem( $wishlist_product );
 			$wishlist_stock = $wishlist_product->is_in_stock();
-			$wishlist_buy   = $wishlist_product->is_purchasable() && $wishlist_stock && $wishlist_product->is_type( 'simple' );
 			?>
 			<article class="part-row" data-wishlist-row data-product-id="<?php echo esc_attr( (string) $wishlist_product->get_id() ); ?>">
 				<a class="part-row__photo" href="<?php echo esc_url( $wishlist_url ); ?>">
@@ -32,22 +31,24 @@ $wishlist_products = os_wishlist_products();
 					</p>
 				</div>
 				<div class="part-row__meta">
-					<p class="part-row__stock <?php echo $wishlist_stock ? 'is-ok' : 'is-wait'; ?>"><?php echo esc_html( os_product_stock_label( $wishlist_product ) ); ?></p>
-					<p class="part-row__eta"><?php echo $wishlist_stock ? esc_html__( 'сегодня со склада', 'os' ) : esc_html__( 'поставка 2–3 дня', 'os' ); ?></p>
+					<?php if ( ! os_price_is_empty( $wishlist_product->get_price() ) ) : ?>
+						<p class="part-row__stock <?php echo $wishlist_stock ? 'is-ok' : 'is-wait'; ?>"><?php echo esc_html( os_product_stock_label( $wishlist_product ) ); ?></p>
+						<p class="part-row__eta"><?php echo esc_html( os_product_eta_label( $wishlist_product ) ); ?></p>
+					<?php endif; ?>
 				</div>
 				<div class="part-row__buy">
 					<strong><?php echo wp_kses_post( os_format_price_html( $wishlist_product->get_price() ) ); ?></strong>
-					<?php if ( $wishlist_product->is_type( 'simple' ) ) : ?>
-						<?php echo os_cart_control_html( $wishlist_product, __( 'В корзину', 'os' ), $wishlist_buy ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
-					<?php else : ?>
-						<a class="btn btn--small" href="<?php echo esc_url( $wishlist_url ); ?>"><?php esc_html_e( 'Открыть', 'os' ); ?></a>
-					<?php endif; ?>
+					<?php echo os_loop_action_button_html( $wishlist_product ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 					<button class="btn btn--ghost btn--small" type="button" data-wishlist-remove data-product-id="<?php echo esc_attr( (string) $wishlist_product->get_id() ); ?>">
 						<?php esc_html_e( 'Убрать', 'os' ); ?>
 					</button>
 				</div>
 			</article>
 		<?php endforeach; ?>
+	</div>
+	<div class="wishlist-empty" data-wishlist-empty hidden>
+		<p><?php esc_html_e( 'В избранном пока пусто. Откройте карточку товара и нажмите «Добавить в избранное».', 'os' ); ?></p>
+		<a class="btn" href="<?php echo esc_url( os_shop_url() ); ?>"><?php esc_html_e( 'Перейти в каталог', 'os' ); ?></a>
 	</div>
 <?php else : ?>
 	<div class="wishlist-empty" data-wishlist-empty>

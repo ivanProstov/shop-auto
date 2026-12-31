@@ -120,8 +120,10 @@ $featured   = new WP_Query(
 							<?php if ( $oem ) : ?>
 								<p class="product__sku">OEM <?php echo esc_html( $oem ); ?></p>
 							<?php endif; ?>
-							<p class="product__stock"><?php echo esc_html( os_product_stock_label( $product ) ); ?></p>
-							<p class="product__eta"><?php echo $product->is_in_stock() ? esc_html__( 'сегодня со склада', 'os' ) : esc_html__( 'поставка 2–3 дня', 'os' ); ?></p>
+							<?php if ( ! os_price_is_empty( $product->get_price() ) ) : ?>
+								<p class="product__stock"><?php echo esc_html( os_product_stock_label( $product ) ); ?></p>
+								<p class="product__eta"><?php echo esc_html( os_product_eta_label( $product ) ); ?></p>
+							<?php endif; ?>
 							<p class="product__price"><?php echo wp_kses_post( os_format_price_html( $product->get_price() ) ); ?></p>
 							<a class="btn btn--small" href="<?php echo esc_url( $url ); ?>"><?php esc_html_e( 'Открыть', 'os' ); ?></a>
 						</div>

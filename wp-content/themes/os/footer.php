@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 		</div>
 		<div>
 			<strong><?php esc_html_e( 'Клиентам', 'os' ); ?></strong>
-			<a href="<?php echo esc_url( os_page_url( 'garage' ) ); ?>"><?php esc_html_e( 'Гараж', 'os' ); ?></a>
+			<a href="<?php echo esc_url( os_wishlist_url() ); ?>"><?php esc_html_e( 'Избранное', 'os' ); ?></a>
 			<a href="<?php echo esc_url( home_url( '/fleet/' ) ); ?>"><?php esc_html_e( 'Автопарки', 'os' ); ?></a>
 			<a href="<?php echo esc_url( home_url( '/wholesale/' ) ); ?>"><?php esc_html_e( 'Оптовые поставки', 'os' ); ?></a>
 			<a href="<?php echo esc_url( home_url( '/delivery/' ) ); ?>"><?php esc_html_e( 'Доставка', 'os' ); ?></a>

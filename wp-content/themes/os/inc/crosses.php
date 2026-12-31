@@ -625,8 +625,10 @@ function os_cross_card_html( $item ) {
 				</p>
 			</div>
 			<div class="part-row__meta">
-				<p class="part-row__stock <?php echo $stock ? 'is-ok' : 'is-wait'; ?>"><?php echo esc_html( os_product_stock_label( $product ) ); ?></p>
-				<p class="part-row__eta"><?php echo $stock ? esc_html__( 'сегодня со склада', 'os' ) : esc_html__( 'поставка 2–3 дня', 'os' ); ?></p>
+				<?php if ( ! os_price_is_empty( $product->get_price() ) ) : ?>
+					<p class="part-row__stock <?php echo $stock ? 'is-ok' : 'is-wait'; ?>"><?php echo esc_html( os_product_stock_label( $product ) ); ?></p>
+					<p class="part-row__eta"><?php echo esc_html( os_product_eta_label( $product ) ); ?></p>
+				<?php endif; ?>
 			</div>
 			<div class="part-row__buy">
 				<strong><?php echo wp_kses_post( os_format_price_html( $product->get_price() ) ); ?></strong>

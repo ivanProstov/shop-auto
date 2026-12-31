@@ -62,9 +62,6 @@ $os_has_menu   = has_nav_menu( 'primary' );
 				<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"></circle><path d="M12 8v4l3 2"></path></svg>
 			</a>
 			<?php endif; ?>
-			<a class="icon-btn" href="<?php echo esc_url( os_page_url( 'garage' ) ); ?>" aria-label="<?php esc_attr_e( 'Гараж', 'os' ); ?>">
-				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16V9l8-5 8 5v7"></path><path d="M8 16v4h8v-4"></path></svg>
-			</a>
 			<a class="icon-btn" href="<?php echo esc_url( os_wishlist_url() ); ?>" aria-label="<?php esc_attr_e( 'Избранное', 'os' ); ?>">
 				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-9.2A3.8 3.8 0 0 1 12 7.2 3.8 3.8 0 0 1 19 10.8C19 15.6 12 20 12 20Z"></path></svg>
 				<span class="cart-btn__count" data-wishlist-count><?php echo esc_html( (string) os_wishlist_count() ); ?></span>

@@ -51,7 +51,7 @@ function os_price_is_empty( $amount ) {
  * @return string
  */
 function os_price_on_request_label() {
-	return __( 'Цена по запросу', 'os' );
+	return __( 'Нет в наличии', 'os' );
 }
 
 /**
@@ -1229,6 +1229,7 @@ function os_product_variations_payload( $product ) {
 			'price_html'     => '',
 			'is_in_stock'    => ! empty( $variation['is_in_stock'] ),
 			'is_purchasable' => ! empty( $variation['is_purchasable'] ),
+			'has_price'      => false,
 			'stock_label'    => '',
 			'image'          => array(
 				'full'  => ! empty( $image['full_src'] ) ? $image['full_src'] : ( ! empty( $image['src'] ) ? $image['src'] : '' ),
@@ -1253,6 +1254,7 @@ function os_product_variations_payload( $product ) {
 			$payload[ count( $payload ) - 1 ]['volume']      = os_product_volume_slug( $variation_obj );
 			$payload[ count( $payload ) - 1 ]['cart_qty']    = os_cart_item_quantity( $variation_obj->get_id() );
 			$payload[ count( $payload ) - 1 ]['cart_max']    = os_cart_control_max( $variation_obj );
+			$payload[ count( $payload ) - 1 ]['has_price']   = ! os_price_is_empty( $variation_obj->get_price() );
 			if ( ! $payload[ count( $payload ) - 1 ]['sku'] ) {
 				$payload[ count( $payload ) - 1 ]['sku'] = (string) $variation_obj->get_id();
 			}
@@ -1262,6 +1264,49 @@ function os_product_variations_payload( $product ) {
 	}
 
 	return $payload;
+}
+
+/**
+ * Сколько товаров можно держать в избранном.
+ *
+ * @return int
+ */
+function os_wishlist_limit() {
+	return 50;
+}
+
+/**
+ * Обрезает список избранного до лимита, оставляя последние добавленные.
+ *
+ * @param array<int, int> $ids ID товаров.
+ * @return array<int, int>
+ */
+function os_wishlist_trim_ids( $ids ) {
+	$ids = array_values( array_unique( array_filter( array_map( 'absint', $ids ) ) ) );
+	$limit = os_wishlist_limit();
+	if ( count( $ids ) > $limit ) {
+		$ids = array_slice( $ids, -$limit );
+	}
+
+	return $ids;
+}
+
+/**
+ * Оставляет только существующие видимые товары.
+ *
+ * @param array<int, int> $ids ID товаров.
+ * @return array<int, int>
+ */
+function os_wishlist_valid_ids( $ids ) {
+	$valid = array();
+	foreach ( os_wishlist_trim_ids( $ids ) as $product_id ) {
+		$product = wc_get_product( $product_id );
+		if ( $product instanceof WC_Product && $product->is_visible() ) {
+			$valid[] = $product_id;
+		}
+	}
+
+	return $valid;
 }
 
 /**
@@ -1283,7 +1328,7 @@ function os_wishlist_cookie_ids() {
 		}
 	}
 
-	return array_values( array_unique( $ids ) );
+	return os_wishlist_valid_ids( $ids );
 }
 
 /**
@@ -1292,7 +1337,7 @@ function os_wishlist_cookie_ids() {
  * @param array<int, int> $ids ID товаров.
  */
 function os_wishlist_set_cookie( $ids ) {
-	$ids   = array_values( array_unique( array_filter( array_map( 'absint', $ids ) ) ) );
+	$ids   = os_wishlist_valid_ids( $ids );
 	$value = implode( ',', $ids );
 	setcookie( 'os_wishlist', $value, time() + YEAR_IN_SECONDS, COOKIEPATH ? COOKIEPATH : '/', COOKIE_DOMAIN, is_ssl(), false );
 	$_COOKIE['os_wishlist'] = $value;
@@ -1308,12 +1353,20 @@ function os_wishlist_ids() {
 
 	if ( is_user_logged_in() ) {
 		$saved = get_user_meta( get_current_user_id(), '_os_wishlist', true );
-		$saved = is_array( $saved ) ? array_values( array_unique( array_filter( array_map( 'absint', $saved ) ) ) ) : array();
-		$ids   = array_values( array_unique( array_merge( $saved, $cookie ) ) );
+		$saved = is_array( $saved ) ? os_wishlist_valid_ids( $saved ) : array();
+		$ids   = os_wishlist_valid_ids( array_merge( $saved, $cookie ) );
 		if ( $ids !== $saved ) {
 			update_user_meta( get_current_user_id(), '_os_wishlist', $ids );
 		}
+		if ( $ids !== $cookie ) {
+			os_wishlist_set_cookie( $ids );
+		}
 		return $ids;
+	}
+
+	$raw = isset( $_COOKIE['os_wishlist'] ) ? sanitize_text_field( wp_unslash( $_COOKIE['os_wishlist'] ) ) : '';
+	if ( implode( ',', $cookie ) !== $raw ) {
+		os_wishlist_set_cookie( $cookie );
 	}
 
 	return $cookie;
@@ -1346,6 +1399,35 @@ function os_wishlist_count() {
 function os_wishlist_url() {
 	return os_page_url( 'izbrannoe' );
 }
+
+/**
+ * Создаёт страницу избранного, если её ещё нет.
+ */
+function os_ensure_wishlist_page() {
+	$page = get_page_by_path( 'izbrannoe' );
+	if ( $page instanceof WP_Post ) {
+		if ( 'page-templates/wishlist.php' !== get_page_template_slug( $page ) ) {
+			update_post_meta( $page->ID, '_wp_page_template', 'page-templates/wishlist.php' );
+		}
+		return;
+	}
+
+	$page_id = wp_insert_post(
+		array(
+			'post_type'    => 'page',
+			'post_status'  => 'publish',
+			'post_title'   => __( 'Избранное', 'os' ),
+			'post_name'    => 'izbrannoe',
+			'post_content' => '',
+		),
+		true
+	);
+
+	if ( $page_id && ! is_wp_error( $page_id ) ) {
+		update_post_meta( $page_id, '_wp_page_template', 'page-templates/wishlist.php' );
+	}
+}
+add_action( 'init', 'os_ensure_wishlist_page' );
 
 /**
  * Товары избранного в порядке сохранения.
@@ -1383,9 +1465,25 @@ function os_ajax_wishlist_toggle() {
 		$ids = array_values( array_diff( $ids, array( $product_id ) ) );
 		$on  = false;
 	} else {
+		if ( count( $ids ) >= os_wishlist_limit() ) {
+			wp_send_json_error(
+				array(
+					'message' => sprintf(
+						/* translators: %d wishlist limit */
+						__( 'В избранном можно хранить не больше %d товаров.', 'os' ),
+						os_wishlist_limit()
+					),
+					'count'   => count( $ids ),
+					'limit'   => os_wishlist_limit(),
+				),
+				400
+			);
+		}
 		$ids[] = $product_id;
 		$on    = true;
 	}
+
+	$ids = os_wishlist_trim_ids( $ids );
 
 	if ( is_user_logged_in() ) {
 		update_user_meta( get_current_user_id(), '_os_wishlist', $ids );
@@ -1397,6 +1495,7 @@ function os_ajax_wishlist_toggle() {
 			'inWishlist' => $on,
 			'ids'        => $ids,
 			'count'      => count( $ids ),
+			'limit'      => os_wishlist_limit(),
 			'label'      => $on ? __( 'В избранном', 'os' ) : __( 'Добавить в избранное', 'os' ),
 		)
 	);
@@ -1605,6 +1704,10 @@ function os_product_stock_label( $product ) {
 		return __( 'Под заказ', 'os' );
 	}
 
+	if ( os_price_is_empty( $product->get_price() ) ) {
+		return __( 'Нет в наличии', 'os' );
+	}
+
 	if ( ! $product->is_in_stock() ) {
 		return __( 'Под заказ', 'os' );
 	}
@@ -1621,6 +1724,20 @@ function os_product_stock_label( $product ) {
 	}
 
 	return __( 'В наличии', 'os' );
+}
+
+/**
+ * Срок поставки: для товара без цены строка пустая.
+ *
+ * @param WC_Product $product Товар.
+ * @return string
+ */
+function os_product_eta_label( $product ) {
+	if ( ! $product instanceof WC_Product || os_price_is_empty( $product->get_price() ) ) {
+		return '';
+	}
+
+	return $product->is_in_stock() ? __( 'сегодня со склада', 'os' ) : __( 'поставка 2–3 дня', 'os' );
 }
 
 /**
@@ -1644,27 +1761,28 @@ function os_loop_action_button_html( $product ) {
 		return '';
 	}
 
-	$type  = $product->get_type();
 	$url   = $product->get_permalink();
-	$label = __( 'Открыть', 'os' );
 	$class = 'btn btn--small part-row__btn';
 	$attrs = '';
 
-	if ( $product->is_type( 'variable' ) || 'variable' === $type ) {
+	if ( $product->is_type( 'simple' ) ) {
+		$can_buy = $product->is_purchasable() && $product->is_in_stock() && ! os_price_is_empty( $product->get_price() );
+		return os_cart_control_html( $product, __( 'В корзину', 'os' ), $can_buy );
+	}
+
+	if ( $product->is_type( 'variable' ) ) {
 		$label = __( 'Выберите параметры', 'os' );
-	} elseif ( $product->is_type( 'grouped' ) || 'grouped' === $type ) {
-		$label = __( 'Просмотр товаров', 'os' );
-	} elseif ( $product->is_type( 'external' ) || 'external' === $type ) {
+	} elseif ( $product->is_type( 'grouped' ) ) {
+		$label = __( 'Выбрать комплект', 'os' );
+	} elseif ( $product->is_type( 'external' ) ) {
 		$partner_url = $product->get_product_url();
-		$label       = $product->get_button_text() ? $product->get_button_text() : __( 'Перейти на сайт партнёра', 'os' );
+		$label       = __( 'Купить у партнёра', 'os' );
 		if ( $partner_url ) {
 			$url   = $partner_url;
 			$attrs = ' target="_blank" rel="noopener noreferrer"';
 		}
-	} elseif ( $product->is_type( 'simple' ) || 'simple' === $type ) {
-		if ( $product->is_purchasable() && $product->is_in_stock() ) {
-			return os_cart_control_html( $product, __( 'Добавить в корзину', 'os' ) );
-		}
+	} else {
+		$label = __( 'Открыть', 'os' );
 	}
 
 	return sprintf(
@@ -1739,7 +1857,7 @@ function os_cart_control_html( $product, $label = '', $enabled = true ) {
 	$quantity   = os_cart_item_quantity( $product_id );
 	$max        = os_cart_control_max( $product );
 	$label      = $label ? $label : __( 'В корзину', 'os' );
-	$can_buy    = $enabled && $product->is_purchasable() && $product->is_in_stock();
+	$can_buy    = $enabled && $product->is_purchasable() && $product->is_in_stock() && ! os_price_is_empty( $product->get_price() );
 
 	ob_start();
 	?>
@@ -1844,7 +1962,7 @@ function os_ajax_cart_update() {
 	$quantity   = isset( $_POST['quantity'] ) ? (int) wp_unslash( $_POST['quantity'] ) : 1;
 	$product    = $product_id ? wc_get_product( $product_id ) : null;
 
-	if ( ! $product instanceof WC_Product || ! $product->is_purchasable() ) {
+	if ( ! $product instanceof WC_Product || ! $product->is_purchasable() || os_price_is_empty( $product->get_price() ) ) {
 		wp_send_json_error( array( 'message' => 'product' ), 400 );
 	}
 
@@ -2037,6 +2155,155 @@ function os_redirect_empty_product_search() {
 	exit;
 }
 add_action( 'template_redirect', 'os_redirect_empty_product_search', 3 );
+
+/**
+ * После сохранения корзины открывает её обычным GET-запросом.
+ *
+ * WooCommerce не делает редирект, если форма отправлена с самой страницы корзины.
+ * Без этого обновление страницы просит подтвердить повторную отправку формы.
+ */
+function os_redirect_cart_after_post() {
+	if ( is_admin() || ! function_exists( 'is_cart' ) || ! is_cart() ) {
+		return;
+	}
+
+	if ( 'POST' !== strtoupper( (string) ( $_SERVER['REQUEST_METHOD'] ?? '' ) ) ) {
+		return;
+	}
+
+	if ( empty( $_POST['woocommerce-cart-nonce'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		return;
+	}
+
+	$requested_with = isset( $_SERVER['HTTP_X_REQUESTED_WITH'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_REQUESTED_WITH'] ) ) : '';
+	if ( 'os-cart' === $requested_with ) {
+		return;
+	}
+
+	wp_safe_redirect( os_cart_page_url( os_cart_current_page() ) );
+	exit;
+}
+add_action( 'template_redirect', 'os_redirect_cart_after_post', 20 );
+
+/**
+ * Сколько позиций корзины показывать на одной странице.
+ *
+ * @return int
+ */
+function os_cart_per_page() {
+	return 100;
+}
+
+/**
+ * Видимые позиции корзины в порядке списка.
+ *
+ * @return array<string, array>
+ */
+function os_cart_visible_items() {
+	$items = array();
+
+	if ( ! function_exists( 'WC' ) || ! WC()->cart ) {
+		return $items;
+	}
+
+	foreach ( WC()->cart->get_cart() as $cart_item_key => $cart_item ) {
+		$product = apply_filters( 'woocommerce_cart_item_product', $cart_item['data'], $cart_item, $cart_item_key );
+		$visible = apply_filters( 'woocommerce_cart_item_visible', true, $cart_item, $cart_item_key );
+
+		if ( ! $product instanceof WC_Product || ! $product->exists() || $cart_item['quantity'] <= 0 || ! $visible ) {
+			continue;
+		}
+
+		$items[ $cart_item_key ] = $cart_item;
+	}
+
+	return $items;
+}
+
+/**
+ * Число страниц корзины.
+ *
+ * @param int|null $total Число видимых позиций.
+ * @return int
+ */
+function os_cart_page_count( $total = null ) {
+	if ( null === $total ) {
+		$total = count( os_cart_visible_items() );
+	}
+
+	return max( 1, (int) ceil( (int) $total / os_cart_per_page() ) );
+}
+
+/**
+ * Запрошенная страница корзины.
+ *
+ * @return int
+ */
+function os_cart_requested_page() {
+	$page = 1;
+
+	if ( isset( $_POST['cart-page'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$page = absint( wp_unslash( $_POST['cart-page'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+	} elseif ( isset( $_GET['cart-page'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$page = absint( wp_unslash( $_GET['cart-page'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+	}
+
+	return max( 1, $page );
+}
+
+/**
+ * Текущая страница корзины в пределах доступных страниц.
+ *
+ * @return int
+ */
+function os_cart_current_page() {
+	return min( os_cart_requested_page(), os_cart_page_count() );
+}
+
+/**
+ * Ссылка на страницу корзины.
+ *
+ * @param int $page Номер страницы.
+ * @return string
+ */
+function os_cart_page_url( $page ) {
+	$page = max( 1, (int) $page );
+	$url  = wc_get_cart_url();
+
+	if ( $page > 1 ) {
+		$url = add_query_arg( 'cart-page', $page, $url );
+	}
+
+	return $url;
+}
+
+/**
+ * Если в адресе страница больше доступной, открывает последнюю страницу корзины.
+ */
+function os_redirect_cart_page_overflow() {
+	if ( is_admin() || ! function_exists( 'is_cart' ) || ! is_cart() ) {
+		return;
+	}
+
+	if ( 'GET' !== strtoupper( (string) ( $_SERVER['REQUEST_METHOD'] ?? '' ) ) ) {
+		return;
+	}
+
+	if ( ! isset( $_GET['cart-page'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		return;
+	}
+
+	$requested = os_cart_requested_page();
+	$current   = os_cart_current_page();
+
+	if ( $requested === $current && $requested > 1 ) {
+		return;
+	}
+
+	wp_safe_redirect( os_cart_page_url( $current ) );
+	exit;
+}
+add_action( 'template_redirect', 'os_redirect_cart_page_overflow', 21 );
 
 /**
  * Заголовок поиска без пустых кавычек, если запрос пустой.
@@ -2928,8 +3195,10 @@ function os_analog_card_html( $analog ) {
 			</p>
 		</div>
 		<div class="part-row__meta">
-			<p class="part-row__stock <?php echo $analog_stock ? 'is-ok' : 'is-wait'; ?>"><?php echo esc_html( os_product_stock_label( $analog ) ); ?></p>
-			<p class="part-row__eta"><?php echo $analog_stock ? esc_html__( 'сегодня со склада', 'os' ) : esc_html__( 'поставка 2–3 дня', 'os' ); ?></p>
+			<?php if ( ! os_price_is_empty( $analog->get_price() ) ) : ?>
+				<p class="part-row__stock <?php echo $analog_stock ? 'is-ok' : 'is-wait'; ?>"><?php echo esc_html( os_product_stock_label( $analog ) ); ?></p>
+				<p class="part-row__eta"><?php echo esc_html( os_product_eta_label( $analog ) ); ?></p>
+			<?php endif; ?>
 		</div>
 		<div class="part-row__buy">
 			<strong><?php echo wp_kses_post( os_format_price_html( $analog->get_price() ) ); ?></strong>

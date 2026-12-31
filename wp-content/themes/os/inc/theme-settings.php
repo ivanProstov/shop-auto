@@ -21,6 +21,15 @@ function os_fitment_enabled() {
 }
 
 /**
+ * Включено ли быстрое оформление заказа из корзины.
+ *
+ * @return bool
+ */
+function os_quick_checkout_enabled() {
+	return '1' === (string) get_option( 'os_quick_checkout', '0' );
+}
+
+/**
  * Пункт меню настроек темы в WooCommerce.
  */
 function os_theme_settings_admin_menu() {
@@ -53,6 +62,9 @@ function os_theme_settings_handle_save() {
 
 	$enabled = ! empty( $_POST['os_show_fitment'] ) ? '1' : '0';
 	update_option( 'os_show_fitment', $enabled, false );
+
+	$quick_checkout = ! empty( $_POST['os_quick_checkout'] ) ? '1' : '0';
+	update_option( 'os_quick_checkout', $quick_checkout, false );
 }
 add_action( 'admin_init', 'os_theme_settings_handle_save' );
 
@@ -64,8 +76,9 @@ function os_theme_settings_admin_page() {
 		return;
 	}
 
-	$enabled = os_fitment_enabled();
-	$saved   = ! empty( $_POST['os_theme_settings_save'] );
+	$enabled         = os_fitment_enabled();
+	$quick_checkout  = os_quick_checkout_enabled();
+	$saved           = ! empty( $_POST['os_theme_settings_save'] );
 	?>
 	<div class="wrap">
 		<h1><?php esc_html_e( 'Настройки ОСЬ', 'os' ); ?></h1>
@@ -85,6 +98,18 @@ function os_theme_settings_admin_page() {
 						</label>
 						<p class="description">
 							<?php esc_html_e( 'Если выключено, на витрине скрыты выбор автомобиля, иконка подбора в шапке и проверка применяемости, а страница «Подбор по авто» перенаправляет на главную. Блок «Аналоги и замены» на карточке товара не меняется.', 'os' ); ?>
+						</p>
+					</td>
+				</tr>
+				<tr>
+					<th scope="row"><?php esc_html_e( 'Оформление заказа', 'os' ); ?></th>
+					<td>
+						<label>
+							<input type="checkbox" name="os_quick_checkout" value="1" <?php checked( $quick_checkout ); ?>>
+							<?php esc_html_e( 'Включить быстрое оформление заказа', 'os' ); ?>
+						</label>
+						<p class="description">
+							<?php esc_html_e( 'Если включено, кнопка оформления в корзине открывает окно с именем и телефоном и сразу создаёт заказ. Телефон обязателен. У авторизованного покупателя ранее указанный номер подставляется сам.', 'os' ); ?>
 						</p>
 					</td>
 				</tr>

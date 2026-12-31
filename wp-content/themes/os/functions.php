@@ -9,7 +9,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'OS_THEME_VERSION', '0.3.70' );
+define( 'OS_THEME_VERSION', '0.3.108' );
 
 require_once get_template_directory() . '/inc/os-modules.php';
 
@@ -116,8 +116,23 @@ function os_enqueue_assets() {
 			'wcAjaxUrl'     => class_exists( 'WC_AJAX' ) ? WC_AJAX::get_endpoint( 'add_to_cart' ) : home_url( '/?wc-ajax=add_to_cart' ),
 			'cartNonce'     => wp_create_nonce( 'os_cart' ),
 			'wishlistNonce' => wp_create_nonce( 'os_wishlist' ),
+			'wishlistLimit' => os_wishlist_limit(),
+			'wishlistLimitMessage' => sprintf(
+				/* translators: %d wishlist limit */
+				__( 'В избранном можно хранить не больше %d товаров.', 'os' ),
+				os_wishlist_limit()
+			),
+			'wishlistSummary' => __( '%1$d из %2$d товаров', 'os' ),
+			'wishlistEmptySummary' => sprintf(
+				/* translators: %d wishlist limit */
+				__( 'Можно сохранить до %d товаров.', 'os' ),
+				os_wishlist_limit()
+			),
 			'fitmentNonce'  => wp_create_nonce( 'os_product_fitment' ),
 			'analogNonce'   => wp_create_nonce( 'os_product_crosses' ),
+			'quickCheckout' => os_quick_checkout_enabled(),
+			'quickCheckoutNonce' => wp_create_nonce( 'os_quick_checkout' ),
+			'quickCheckoutOpen' => isset( $_GET['quick-checkout'] ), // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 			'cartAdded'     => __( 'Товар добавлен в корзину', 'os' ),
 			'cartError'     => __( 'Не удалось добавить товар в корзину', 'os' ),
 			'fitEmptyTitle' => __( 'Автомобиль не выбран', 'os' ),
@@ -271,8 +286,63 @@ function os_woocommerce_setup() {
 	remove_action( 'woocommerce_before_main_content', 'woocommerce_output_content_wrapper', 10 );
 	remove_action( 'woocommerce_after_main_content', 'woocommerce_output_content_wrapper_end', 10 );
 	remove_action( 'woocommerce_sidebar', 'woocommerce_get_sidebar', 10 );
+	remove_action( 'woocommerce_cart_collaterals', 'woocommerce_cross_sell_display' );
 }
 add_action( 'wp', 'os_woocommerce_setup' );
+
+/**
+ * После обновления корзины прячем кадр, пока не вернём прежнюю прокрутку.
+ */
+function os_cart_scroll_restore_script() {
+	if ( ! function_exists( 'is_cart' ) || ! is_cart() ) {
+		return;
+	}
+	?>
+	<style id="os-cart-scroll-critical">
+		html.os-cart-scroll-hold { background: #f4f0e8; }
+		html.os-cart-scroll-hold body { opacity: 0; }
+	</style>
+	<script>
+	(function () {
+		var root = document.documentElement;
+		try {
+			var raw = sessionStorage.getItem("osCartScroll");
+			if (raw === null) return;
+			var top = parseInt(raw, 10);
+			if (isNaN(top) || top <= 0) return;
+			if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+			root.classList.add("os-cart-scroll-hold");
+
+			function restore() {
+				window.scrollTo(0, top);
+			}
+
+			function pinNotices() {
+				document.querySelectorAll(".woocommerce-message, .woocommerce-error, .woocommerce-info").forEach(function (notice) {
+					notice.focus = function () {
+						HTMLElement.prototype.focus.call(notice, { preventScroll: true });
+					};
+				});
+			}
+
+			function reveal() {
+				restore();
+				pinNotices();
+				root.classList.remove("os-cart-scroll-hold");
+			}
+
+			restore();
+			document.addEventListener("DOMContentLoaded", reveal);
+			window.addEventListener("load", restore);
+			window.setTimeout(reveal, 1200);
+		} catch (error) {
+			root.classList.remove("os-cart-scroll-hold");
+		}
+	})();
+	</script>
+	<?php
+}
+add_action( 'wp_head', 'os_cart_scroll_restore_script', 1 );
 
 /**
  * Хлебные крошки: Yoast, иначе WooCommerce, иначе запасной список темы.
